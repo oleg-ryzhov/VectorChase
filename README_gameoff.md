@@ -30,4 +30,5 @@ When you first enter the game, write your preferred username and press Register.
 
 I hope you like this game, and merry early Christmas!
 
+
 P.S. please do check out my other projects, and I would be really happy to receive some feedback about VectorChase outside the competition, since this is a long-term project. You can reach me by email oleg.ryzhov@proton.me or by leaving comments on this project.
