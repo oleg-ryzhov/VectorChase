@@ -20,7 +20,6 @@ test('lap checks: believable times pass, others are refused', () => {
   const min = limitsFor('suzuka').minMs;
   assert.ok(validateSubmission({ mapId: 'suzuka', timeMs: min }).ok);
   assert.ok(validateSubmission({ mapId: 'suzuka', timeMs: 95000 }).ok);
-  assert.ok(limitsFor('alpine').minMs < limitsFor('city').minMs * (3757 / 3446)); // shortcut maps allow less
   for (const bad of [{ mapId: 'suzuka', timeMs: min - 1 }, { mapId: 'suzuka', timeMs: 1e9 }, { mapId: 'suzuka', timeMs: 90000.5 }, { mapId: 'nope', timeMs: 90000 }, { mapId: '__proto__', timeMs: 90000 }, { mapId: 'suzuka', timeMs: '90000' }, null, [], 'x']) {
     assert.equal(validateSubmission(bad).ok, false, JSON.stringify(bad));
   }

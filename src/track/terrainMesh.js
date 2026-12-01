@@ -11,7 +11,7 @@ const smooth = (a, b, x) => {
 const DETAIL_METRES = 14; // one tile of the ground grain covers this many metres
 
 let detailTexture = null;
-function groundDetail() {
+export function groundDetail() {
   if (detailTexture) return detailTexture;
   const size = 256;
   const grey = detailPixels(size);

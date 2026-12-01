@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeModel } from './mergeMeshes.js';
 import { readCarSpec, TRACK } from '../physics/spec.js';
 
 const BODY_PIVOT_Y = 0.5; // body pitches and rolls about this height
@@ -374,6 +375,7 @@ export function createCarModel(
     taillightMat.dispose();
   }
 
+  mergeModel(root); // 70 draw calls become a few per car
   setSkin(skin);
 
   return { root, update, placeCamera, applyDimensions, setSkin, dispose };

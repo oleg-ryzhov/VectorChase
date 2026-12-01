@@ -20,7 +20,7 @@ Unlike most participants in those types of competitions (sourced from last year'
 
 **Quick Guide for New Players**
 
-When you first enter the game, write your preferred username and press Register. At the moment there is no supabase connection, so all usernames are stored locally. After you have registered, you can select your skin in the Garage (I personally think Aurora and Inferno are the best ones but see for yourself). Next, choose the map you want to play (3 maps are copies of real-life tracks and the other 3 are fully fictional), how many bots you want to play against, and their difficulty. When you have selected everything, press Start.
+When you first enter the game, write your preferred username and press Register. At the moment there is no supabase connection, so all usernames are stored locally. After you have registered, you can select your skin in the Garage (I personally think Aurora and Inferno are the best ones but see for yourself). Next, choose the map you want to play (2 maps are copies of real-life tracks - Suzuka and Monza - and the other 7 are fictional, including 5 landscape maps with mountains, coasts, tunnels and bridges), how many bots you want to play against, and their difficulty. When you have selected everything, press Start.
 In the race, you control the car with WASD. By pressing C you can switch POVs, and can click drag the mouse to look around in 3rd person. But he most interesting part comes when you press E, which opens the physics tuner where you can change the car's parameters (or just load ready presets).
 
 I hope you like this game, 

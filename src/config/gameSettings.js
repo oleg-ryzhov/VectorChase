@@ -29,6 +29,7 @@ export const ITEMS = [
   { id: 'video.speedFov', tab: 'video', type: 'toggle', label: 'Speed stretch', hint: 'Widen the view as you go faster', default: true },
   { id: 'video.speedFovAmount', tab: 'video', type: 'slider', label: 'Stretch amount', min: 0, max: 20, step: 1, unit: '°', default: 10, requires: [['video.speedFov', 'eq', true]] },
   { id: 'video.quality', tab: 'video', type: 'choice', label: 'Render quality', hint: 'Lower is smoother on slow devices', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], default: 'high' },
+  { id: 'video.autoScale', tab: 'video', type: 'toggle', label: 'Adaptive resolution', hint: 'Draws at a lower resolution while the game cannot keep up', default: true },
   { id: 'video.fps', tab: 'video', type: 'toggle', label: 'Show frame rate', default: false },
 
   { id: 'effects.skid', tab: 'effects', type: 'toggle', label: 'Skid marks', default: true },

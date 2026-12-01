@@ -5,7 +5,7 @@
 // - right normal = (-tz, tx)
 // - curvature > 0 is a right turn, < 0 is a left turn (units: 1/m)
 // - control points may also carry bank (degrees, positive = right side lower), mode ('g' ground, 'b' bridge,
-//   't' tunnel), gl / gr (true = no wall on the left / right) and are copied onto the track points
+//   't' tunnel), w (road width in m, default options.width), grip (surface grip multiplier), gl / gr (true = no wall on the left / right) and are copied onto the track points
 
 const DENSE_PER_SEGMENT = 64;
 const DEG = Math.PI / 180;
@@ -53,6 +53,8 @@ export function buildTrack(control, options = {}) {
         mode: p1.mode ?? 'g',
         gl: !!p1.gl,
         gr: !!p1.gr,
+        w: catmullRom(p0.w ?? width, p1.w ?? width, p2.w ?? width, p3.w ?? width, t),
+        grip: p1.grip ?? 1,
       });
     }
   }
@@ -89,13 +91,14 @@ export function buildTrack(control, options = {}) {
       mode: a.mode,
       gl: a.gl,
       gr: a.gr,
+      grip: a.grip,
       tx: 0,
       tz: 0,
       nx: 0,
       nz: 0,
       curvature: 0,
       grade: 0,
-      width,
+      width: a.w + (b.w - a.w) * f, // control points may carry their own width `w`
     });
   }
 

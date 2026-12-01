@@ -44,6 +44,8 @@ function closestOnSegment(a, b, x, z) {
     mode: t < 0.5 ? a.mode : b.mode,
     gl: a.gl,
     gr: a.gr,
+    half: (a.width + (b.width - a.width) * t) / 2, // roads can change width
+    grip: a.grip ?? 1,
   };
 }
 
@@ -64,8 +66,8 @@ function buildGrid(points, cell, include) {
 export function createWorld(track, baseHeight = () => 0, opts = {}) {
   const { points } = track;
   const n = points.length;
-  const half = track.width / 2;
-  const { features = [], obstacles = [], waterLevel = -Infinity, killY = -Infinity, terrainGrip = GRASS_GRIP } = opts;
+  const half = Math.max(track.width, ...points.map((p) => p.width ?? 0)) / 2; // widest half-width
+  const { features = [], obstacles = [], waterLevel = -Infinity, killY = -Infinity, terrainGrip = GRASS_GRIP, field = null, surfaceAt = null, bounds = null, waterBodies = [] } = opts;
   const flatEdge = half + SHOULDER;
   const reach = flatEdge + BLEND;
   const wrap = (i) => ((i % n) + n) % n;
@@ -141,6 +143,7 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
 
   // Closest ground-level road point, or null when none is within reach.
   function carveHit(x, z) {
+    if (field) return null; // a baked field already holds the embankments
     const cx = Math.floor(x / reach);
     const cz = Math.floor(z / reach);
     let best = -1;
@@ -162,14 +165,15 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
   }
 
   function terrainAt(x, z, hit, withLip) {
+    if (field) return field.height(x, z);
     const base = baseHeight(x, z);
     let h = base;
     if (hit) {
-      const edge = Math.max(-half, Math.min(half, hit.offset));
+      const edge = Math.max(-hit.half, Math.min(hit.half, hit.offset));
       const level = hit.y - edge * hit.tanBank - ROAD_DEPTH;
       const t = smooth01((hit.dist - flatEdge) / BLEND);
       h = level + (base - level) * t;
-      if (withLip) h += ROAD_DEPTH * (1 - smooth01((hit.dist - half) / LIP));
+      if (withLip) h += ROAD_DEPTH * (1 - smooth01((hit.dist - hit.half) / LIP));
     }
     const bridge = bridgeLimit(x, z);
     if (bridge && h > bridge.limit) h = bridge.limit + (h - bridge.limit) * smooth01((bridge.d - half - 2) / 6);
@@ -183,17 +187,33 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
     const terrain = terrainAt(x, z, hit, true);
     let best = null;
     let bestH = -Infinity;
-    for (const l of layerHits(x, z)) {
-      if (Math.abs(l.offset) > half) continue;
+    let near = null; // closest road edge, for the lip and the verge
+    const hits = layerHits(x, z);
+    for (const l of hits) {
+      if (Math.abs(l.offset) > l.half) {
+        if (field && (!near || Math.abs(l.offset) - l.half < near.e) && Math.abs(roadHeight(l) - terrain) < 2) near = { e: Math.abs(l.offset) - l.half };
+        continue;
+      }
       const h = roadHeight(l);
-      const usable = y === undefined || h <= y + STEP_UP;
+      // Inside a tunnel the mountain above is a ceiling, never ground: a car that sinks a little is put back on the floor.
+      const usable = y === undefined || h <= y + (l.mode === 't' ? 4 : STEP_UP);
       if (usable && h > bestH) {
         best = l;
         bestH = h;
       }
     }
     if (best) return { height: bestH, road: best, grass: 0 }; // on a road: the road is the surface
-    const grass = hit ? smooth01((hit.dist - half) / SURFACE_FADE) : 1;
+    if (y !== undefined) {
+      // Just beside a tunnel floor (a wheel over the edge): still inside the bore, so the floor, not the mountain above.
+      for (const l of hits) {
+        if (l.mode === 't' && Math.abs(l.offset) <= l.half + 1.5 && roadHeight(l) <= y + 4) return { height: roadHeight(l), road: l, grass: 0 };
+      }
+    }
+    if (field) {
+      const e = near ? near.e : Infinity;
+      return { height: terrain + ROAD_DEPTH * (1 - smooth01(e / LIP)), road: null, grass: near ? smooth01(e / SURFACE_FADE) : 1 };
+    }
+    const grass = hit ? smooth01((hit.dist - hit.half) / SURFACE_FADE) : 1;
     return { height: terrain, road: null, grass };
   }
 
@@ -201,9 +221,23 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
   const CAR_HEADROOM = 2; // m: a car needs this much room under an archway
   const OB_CELL = 64;
   const obGrid = new Map();
+  // Obstacle shapes: { x0, x1, z0, z1 } axis-aligned box, { cx, cz, hx, hz, yaw } oriented box, { cx, cz, r } cylinder.
+  // All take top (and optionally bottom, for archways and girders) as absolute heights.
+  const extent = (o) => {
+    if (o.r !== undefined) return [o.cx - o.r, o.cx + o.r, o.cz - o.r, o.cz + o.r];
+    if (o.hx !== undefined) {
+      const c = Math.abs(Math.cos(o.yaw ?? 0));
+      const s = Math.abs(Math.sin(o.yaw ?? 0));
+      const ex = c * o.hx + s * o.hz;
+      const ez = s * o.hx + c * o.hz;
+      return [o.cx - ex, o.cx + ex, o.cz - ez, o.cz + ez];
+    }
+    return [o.x0, o.x1, o.z0, o.z1];
+  };
   obstacles.forEach((o, i) => {
-    for (let cx = Math.floor(o.x0 / OB_CELL); cx <= Math.floor(o.x1 / OB_CELL); cx++) {
-      for (let cz = Math.floor(o.z0 / OB_CELL); cz <= Math.floor(o.z1 / OB_CELL); cz++) {
+    const [ex0, ex1, ez0, ez1] = extent(o);
+    for (let cx = Math.floor(ex0 / OB_CELL); cx <= Math.floor(ex1 / OB_CELL); cx++) {
+      for (let cz = Math.floor(ez0 / OB_CELL); cz <= Math.floor(ez1 / OB_CELL); cz++) {
         const key = cx * 100003 + cz;
         if (obGrid.has(key)) obGrid.get(key).push(i);
         else obGrid.set(key, [i]);
@@ -214,12 +248,52 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
   // A solid thing at (x, z) for a circle of radius r at height y, as { nx, nz, depth } with the
   // normal pointing from the car into the thing, or null.
   function solid(x, z, y, r = 0.95) {
+    if (bounds) {
+      // The edge of the map is a wall, so nobody drives into the unbuilt distance.
+      const m = 30;
+      if (x < bounds.x0 + m + r) return { nx: -1, nz: 0, depth: bounds.x0 + m + r - x };
+      if (x > bounds.x1 - m - r) return { nx: 1, nz: 0, depth: x - (bounds.x1 - m - r) };
+      if (z < bounds.z0 + m + r) return { nx: 0, nz: -1, depth: bounds.z0 + m + r - z };
+      if (z > bounds.z1 - m - r) return { nx: 0, nz: 1, depth: z - (bounds.z1 - m - r) };
+    }
     const list = obGrid.get(Math.floor(x / OB_CELL) * 100003 + Math.floor(z / OB_CELL));
     if (list) {
       for (const i of list) {
         const o = obstacles[i];
         if (o.top < y + 0.5) continue;
         if (o.bottom !== undefined && y + CAR_HEADROOM <= o.bottom) continue; // an archway: the car passes underneath
+        if (o.r !== undefined) {
+          const d = Math.hypot(x - o.cx, z - o.cz);
+          if (d >= o.r + r) continue;
+          if (d > 1e-6) return { nx: (o.cx - x) / d, nz: (o.cz - z) / d, depth: o.r + r - d };
+          return { nx: 1, nz: 0, depth: o.r + r };
+        }
+        if (o.hx !== undefined) {
+          const c = Math.cos(o.yaw ?? 0);
+          const s = Math.sin(o.yaw ?? 0);
+          const u = (x - o.cx) * c + (z - o.cz) * s;
+          const v = -(x - o.cx) * s + (z - o.cz) * c;
+          const qu = Math.min(o.hx, Math.max(-o.hx, u));
+          const qv = Math.min(o.hz, Math.max(-o.hz, v));
+          const d = Math.hypot(u - qu, v - qv);
+          if (d >= r) continue;
+          let lx;
+          let lz;
+          let depth;
+          if (d > 1e-6) {
+            lx = (qu - u) / d;
+            lz = (qv - v) / d;
+            depth = r - d;
+          } else {
+            // Centre inside: leave by the nearest face.
+            const out = [o.hx + u, o.hx - u, o.hz + v, o.hz - v];
+            const k = out.indexOf(Math.min(...out));
+            lx = [1, -1, 0, 0][k];
+            lz = [0, 0, 1, -1][k];
+            depth = out[k] + r;
+          }
+          return { nx: lx * c - lz * s, nz: lx * s + lz * c, depth };
+        }
         const px = Math.min(o.x1, Math.max(o.x0, x));
         const pz = Math.min(o.z1, Math.max(o.z0, z));
         const d = Math.hypot(x - px, z - pz);
@@ -250,13 +324,14 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
     groundHeight: (x, z, y) => surface(x, z, y).height,
     // Height of the terrain mesh (0.1 m under ground-level road).
     terrainHeight: (x, z) => terrainAt(x, z, carveHit(x, z), false),
+    field,
     sample(x, z, y) {
       const s = surface(x, z, y);
-      return {
-        height: s.height,
-        grip: 1 + (terrainGrip - 1) * s.grass,
-        drag: 1 + (GRASS_DRAG - 1) * s.grass,
-      };
+      const verge = surfaceAt && s.grass > 0 ? surfaceAt(x, z, s.height) : null; // { grip, drag } of the ground off the road
+      const g = verge ? verge.grip : terrainGrip;
+      const d = verge ? verge.drag : GRASS_DRAG;
+      const road = s.road ? s.road.grip : 1;
+      return { height: s.height, grip: road * (1 + (g - 1) * s.grass), drag: 1 + (d - 1) * s.grass };
     },
     // Distance across the road (positive = right), its normal, and whether a wall stands there.
     lateral(x, z, y) {
@@ -270,7 +345,7 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
         }
       }
       if (!best) return null;
-      return { offset: best.offset, nx: best.nx, nz: best.nz, mode: best.mode, wall: !(best.offset > 0 ? best.gr : best.gl) };
+      return { offset: best.offset, nx: best.nx, nz: best.nz, mode: best.mode, wall: !(best.offset > 0 ? best.gr : best.gl), wallOffset: best.half + WALL_GAP };
     },
     // Highest surface at or just above height y (null if there is none): where a camera can rest.
     floorHeight(x, z, y) {
@@ -278,29 +353,29 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
       let best = t <= y + 1 ? t : null;
       for (const l of layerHits(x, z)) {
         const h = roadHeight(l);
-        if (Math.abs(l.offset) <= half + 3 && h <= y + 1 && (best === null || h > best)) best = h;
+        if (Math.abs(l.offset) <= l.half + 3 && h <= y + 1 && (best === null || h > best)) best = h;
       }
       return best;
     },
     // True when another road passes under (x, z) at least 2 m below height y (for placing bridge pillars).
     roadBelow(x, z, y, margin = 2) {
-      return layerHits(x, z).some((l) => Math.abs(l.offset) < half + margin && roadHeight(l) < y - 2);
+      return layerHits(x, z).some((l) => Math.abs(l.offset) < l.half + margin && roadHeight(l) < y - 2);
     },
     solid,
-    hazard: (x, z, y) => y < waterLevel + 0.3 || y < killY,
+    hazard: (x, z, y) => y < waterLevel + 0.3 || y < killY || waterBodies.some((b) => y < b.y + 0.3 && Math.hypot(x - b.x, z - b.z) < b.r),
     // Horizontal distance to the nearest road of any layer (for placing scenery).
     roadDistance(x, z) {
-      let best = Infinity;
+      let best = Infinity; // distance to the road edge, using each stretch's own width
       const cx = Math.floor(x / LAYER_CELL);
       const cz = Math.floor(z / LAYER_CELL);
       for (let dx = -2; dx <= 2; dx++) {
         for (let dz = -2; dz <= 2; dz++) {
           for (const i of layerGrid.get((cx + dx) * 100003 + (cz + dz)) ?? []) {
-            best = Math.min(best, Math.hypot(points[i].x - x, points[i].z - z));
+            best = Math.min(best, Math.hypot(points[i].x - x, points[i].z - z) - (points[i].width ?? 2 * half) / 2);
           }
         }
       }
-      return best - half;
+      return best;
     },
     wallOffset: half + WALL_GAP, // distance from the centre line to the inner face of the walls
     waterLevel,

@@ -119,30 +119,40 @@ export function collideCars(carA, carB, spec) {
 // world needs lateral(x, z) and wallOffset (see createWorld).
 export function collideWall(car, world, spec) {
   const body = bodyOf(car, spec.mass);
-  const limit = world.wallOffset - CIRCLE_RADIUS; // how far a circle centre may be from the centre line
   for (const offset of CIRCLE_OFFSETS) {
     const c = circleAt(car, offset); // measured fresh each time, because earlier pushes move the car
     const lat = world.lateral(c.x, c.z, car.y);
-    const depth = lat && lat.wall !== false ? Math.abs(lat.offset) - limit : 0;
-    if (depth > 0) {
+    const wo = lat?.wallOffset ?? world.wallOffset; // roads can change width
+    if (lat && lat.wall !== false) {
+      // The wall is a thin plate at wo. A circle on the road side is pushed back onto the road; one that is already
+      // on the far side (it fell or slid down from above) is pushed away from the road, never through the wall.
+      const a = Math.abs(lat.offset);
       const side = lat.offset > 0 ? 1 : -1;
-      const nx = lat.nx * side; // points from the car into the wall
-      const nz = lat.nz * side;
-      const toWall = world.wallOffset - Math.abs(lat.offset);
-      impulse(body, null, c.x + nx * toWall, c.z + nz * toWall, nx, nz, WALL_FRICTION);
-      car.x -= nx * (depth + SLOP);
-      car.z -= nz * (depth + SLOP);
+      const inside = a <= wo + 0.25;
+      const depth = inside ? a - (wo - CIRCLE_RADIUS) : wo + 0.5 + CIRCLE_RADIUS - a;
+      if (depth > 0) {
+        const nx = lat.nx * side * (inside ? 1 : -1); // points from the car into the wall
+        const nz = lat.nz * side * (inside ? 1 : -1);
+        const toWall = inside ? wo - a : a - wo - 0.5;
+        impulse(body, null, c.x + nx * toWall, c.z + nz * toWall, nx, nz, WALL_FRICTION);
+        car.x -= nx * (depth + SLOP);
+        car.z -= nz * (depth + SLOP);
+      }
     }
     // Buildings, rock faces and other solid things off the road.
     const hit = world.solid ? world.solid(c.x, c.z, car.y, CIRCLE_RADIUS) : null;
     if (hit) {
       impulse(body, null, c.x + hit.nx * CIRCLE_RADIUS, c.z + hit.nz * CIRCLE_RADIUS, hit.nx, hit.nz, WALL_FRICTION);
-      car.x -= hit.nx * (hit.depth + SLOP);
-      car.z -= hit.nz * (hit.depth + SLOP);
+      // A car that dropped into the middle of something is eased out over a few steps, not thrown out in one.
+      const push = Math.min(hit.depth + SLOP, MAX_PUSH);
+      car.x -= hit.nx * push;
+      car.z -= hit.nz * push;
     }
   }
   store(body);
 }
+
+const MAX_PUSH = 0.6; // m per step out of a solid
 
 export function resolveCollisions(cars, world, spec) {
   for (const car of cars) collideWall(car, world, spec);

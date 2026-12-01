@@ -61,17 +61,24 @@ Pick a map in the main menu. Roads can bank, cross over each other on bridges an
 | Map | What it is |
 | --- | --- |
 | Thunder Speedway | NASCAR-style oval, 26 degree banking in the turns |
+| Thunder Bowl | Half-mile short track with steep banking |
 | Suzuka Circuit | Real F1 circuit (Japanese Grand Prix). The back straight crosses over the Degner curves |
 | Monza | Real circuit, the Temple of Speed |
-| Neon Metropolis | Night city: highway over the boulevard, a tunnel through a tower |
-| Eiger Pass | Mountain tunnel, a bridge over a ravine, switchbacks down a cliff |
-| Red Mesa Canyon | Desert gorges, a mesa tunnel and a bridge |
+| Passo delle Aquile | Alpine pass, 9 km: ten hairpins up a headwall, a lake plateau, a tunnel, a stone viaduct, a village |
+| Costa Dorada | Mediterranean coast, 5 km: cliff road, headland tunnels, inlet bridges, a narrow cobbled hillside town |
+| Kestrel Mesa | Red desert, 6.8 km: buttes, a butte tunnel, a truss bridge and an arch bridge over a canyon, an open-pit mine, sand |
+| Fjellvei | Winter fjord, 6.3 km: shelf road, a spiral tunnel, snowy forest, a frozen lake (ice), hairpins down |
+| Port Meridian | Harbour city at night, 4.7 km: tower blocks, two flyovers, a park tunnel, a crane quay |
 
-Shortcuts (not marked on the road): on Neon Metropolis, Eiger Pass and Red Mesa Canyon you can leave the road at a bend with a gap in the barrier and jump straight across instead of following the detour. Each needs roughly 120-150 km/h at the edge. Miss and you fall in the water and are put back on the road at your last progress. Cars also respawn this way if they fall off the world.
+The five newest maps are built land first: a terrain height field is generated, a road is planned on it (grade, bend radius and width limits), and cuts and fills are dug into the ground around it. Everything solid (trees, rocks, houses, towers, bridge piers, lamps, containers, crane legs) has a collider. They take a few seconds to build; a banner shows while they do.
 
 The Suzuka and Monza centre lines come from the [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). Their heights, and the Suzuka bridge, are approximate, and the roads are a little wider than the real ones.
 
-New maps live in `src/maps/`: a map is a list of waypoints (with height, banking, bridge/tunnel and barrier-gap flags), a terrain height function and a theme. `src/maps/index.js` lists them.
+Older maps live in `src/maps/` as a list of waypoints (height, banking, bridge/tunnel and barrier-gap flags), a terrain height function and a theme. Land-first maps (`alpine.js`, `coast.js`, `mesa.js`, `fjell.js`, `harbor.js`) describe a land height function and a route; see `docs/MAPS_PLAN.txt` and `src/terrain/`. `src/maps/index.js` lists them all.
+
+## Performance
+
+Settings, Video: Render quality (Low turns shadows off, Medium uses plain smaller shadows), Adaptive resolution (lowers the render resolution while the game cannot keep up) and Show frame rate. The frame rate line also shows draw calls, triangles, the CPU time of the render call and the current resolution scale, which tells you whether the GPU or the CPU is the limit.
 
 ## Online accounts and leaderboards (optional)
 

@@ -5,7 +5,7 @@ import { prepareMap } from '../src/maps/prepare.js';
 import { createTunnelCutter, cullTunnelTriangles } from '../src/track/tunnelCut.js';
 import { WALL_GAP } from '../src/track/world.js';
 
-for (const id of ['canyon', 'alpine']) {
+for (const id of ['alpine']) {
   test(`${id}: no terrain triangle remains inside a tunnel bore`, () => {
     const { track, world } = prepareMap(MAPS.find((m) => m.id === id).build());
     const pts = track.points;

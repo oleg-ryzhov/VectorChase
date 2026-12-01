@@ -1,0 +1,220 @@
+VECTORCHASE - MAPS FROM ZERO - IMPLEMENTATION PLAN
+===================================================
+Repo: github.com/oleg-ryzhov/VectorChase (cloned, HEAD ad41a0b). Tests: `npm test` (node --test).
+Scope: remove the 3 fictional maps (alpine, city, canyon). Keep oval, bowl, suzuka, monza untouched.
+Build 5 new unique 3D maps, terrain first, road second. Then a physics bug test campaign.
+
+0. WHAT THE CODE DOES TODAY (why the maps feel flat)
+----------------------------------------------------
+- Road first, terrain second. world.js flattens the ground 14 m (SHOULDER) beside the road and eases it to the
+  natural height over 50 m (BLEND). Every road is therefore a flat shelf in a smooth field. This is the "flat
+  except deliberate hills" look.
+- Height comes from a function base(x,z) plus hand-placed "features" (slab, ramp, mound). Heights of the road
+  are typed in by hand per waypoint, not derived from the land.
+- Obstacles are axis-aligned boxes only ({x0,x1,z0,z1,top,bottom}). Buildings are 4 textured walls + a flat
+  roof (Mesher.building): a window texture on a box, no depth, no roof shapes. Rotated boxes cannot collide.
+- Bridge pillars, tunnel portals, trees, cacti, rocks, lamps, stands have NO collision.
+- Tunnels: terrain triangles inside the bore are culled (tunnelCut.js) + a liner mesh + a rock hull.
+- Terrain mesh is one uniform grid (8-10 m cells, 1.7-3.1 km). Nothing exists beyond that.
+- Good parts to KEEP: closed Catmull-Rom track (track.js), multi-layer roads (layerHits, y-aware queries),
+  mode flags g/b/t, gl/gr wall gaps, shortcuts, tracker, bots, per-wheel ground sampling, the public world API
+  (groundHeight, terrainHeight, sample, lateral, floorHeight, roadBelow, solid, hazard, roadDistance,
+  wallOffset, waterLevel). The new engine keeps this API so vehicle, bots, tracker, camera stay unchanged.
+
+1. DESIGN RULES (apply to every map)
+------------------------------------
+R1  Landscape first. A seeded generator makes the whole land (peaks, valleys, gorges, sea, lakes, rivers).
+    The road is then planned ON that land. The land is never flattened to fit a road beyond a real
+    cut-and-fill embankment.
+R2  Real road engineering: max grade 12 % (mountain), 8 % elsewhere; hairpin radius >= 16 m (inner edge);
+    sweepers 60-300 m; crest/sag curves smooth; banking up to 6 % on fast bends; vertical clearance between
+    stacked roads >= 7 m.
+R3  Road width: open road 12-14 m (about 6-7 car widths; car width is 1.9 m), narrow sections never below
+    8.5 m (4.5 car widths). Earlier feedback: 2.5 car widths was too tight.
+R4  Cut and fill, not blend: uphill side is a cut slope (1:1.2 soil, 1:0.5 rock), downhill side a fill
+    embankment (1:2) with a ditch; steep spots get retaining walls (real geometry with collision).
+R5  Bridge only where the land really drops away (depth >= 9 m under the deck). Tunnel only where the land
+    really rises (cover >= 12 m over the roof for >= 80 m). Everything else is cut/fill on the ground.
+R6  Real 3D objects only. No flat facade boxes. Buildings have wall thickness feel: recessed windows, sills,
+    cornices, balconies, roof shapes (gable, hip, flat with parapet, stepped), roof equipment. Every solid
+    object is a real volume that matches its collision.
+R7  Everything a car can touch collides: buildings, walls, bridge piers/rails/towers, tunnel portals, retaining
+    walls, rocks, tree trunks, poles, signs, containers, cranes (legs), boats at the quay, lighthouse, fences.
+    Things above 2.6 m (balcony, girder, sign gantry) get a `bottom` so a car passes under, as archways do now.
+R8  Landscape goes far past what can be reached (far ring up to ~10 km, fog, mountains, sea). The drivable
+    zone is closed in by real terrain (cliffs, sea, high rim) plus a safety boundary solid. No dead edges.
+R9  Deterministic: integer hash noise, only + - * / sqrt in generation (no Math.sin/exp in height code), so
+    every device builds the same land and ghosts/leaderboards stay valid.
+R10 Never use emoji anywhere (drawn SVG icons only). Menus: no scrolling, no drop-downs (from your preferences).
+
+2. FIVE UNIQUE MAPS
+-------------------
+Each map: different biome, different lighting, different surface mix, different headline road feature.
+Lap 6-9 km, target bot lap 2.5-4 min. Closed loop (existing tracker needs it).
+
+MAP 1  PASSO DELLE AQUILE  (alpine, dawn)            - the serpentine map
+  Land: glacial U-valley, steep rock headwall, ridges, a gorge, alpine lake plateau, snow above ~450 m rel.
+  Road: valley village (timber chalets, church with spire) -> 12 stacked hairpins up the headwall (numbered
+  corner signs, retaining walls, 10-12 m wide) -> 900 m curved tunnel through a rock spur -> 170 m stone
+  arch viaduct over the gorge (piers collide) -> rockfall gallery (half-covered cliff road) -> lake plateau
+  fast sweepers -> descent by a different valley, 8.5 m wide cliff shelf road with a drop on one side.
+  Shortcut (not too easy): cut 2 hairpins by driving down a steep grass bank; needs brake + line, rock
+  bands can launch you badly.
+  Surfaces: asphalt, gravel shoulder, grass, rock, snow patches (lower grip).
+
+MAP 2  COSTA DORADA  (Mediterranean coast, golden hour)  - the cliff-and-town map
+  Land: sea to the west, 200 m sea cliffs, headlands and inlets, terraced vineyards, olive hills inland.
+  Road: cliff road cut into the face, 3 headland tunnels (80-400 m), two high bridges over inlets (arch
+  bridge 120 m span, 55 m over water), hillside town with 8.5 m streets between real buildings (tight,
+  collidable), harbour quay with boats and a lighthouse, return over an olive-hill pass.
+  Surfaces: asphalt, cobbles in the town (lower grip), dirt, terrace stone.
+
+MAP 3  KESTREL MESA  (desert plateau, harsh noon)   - the canyon and mine map
+  Land: layered sandstone mesas and buttes (terraced erosion), dry washes, a deep 90 m canyon, an open-pit
+  mine, far unreachable spires.
+  Road: plateau straights -> slot canyon section (8.5 m wide, rock walls on both sides) -> low causeway
+  through a dry wash -> 90 m steel truss bridge over the canyon -> haul-road spiral down the open pit
+  (14 m wide, machinery and ore bins as real boxes) -> climb out by a tunnel through a mesa.
+  Shortcut: jump a dry wash from a natural lip, needs ~150 km/h.
+  Surfaces: asphalt, sand (high drag), gravel, packed dirt.
+
+MAP 4  FJELLVEI  (Nordic fjord in winter, overcast dusk) - the spiral and ice map
+  Land: fjord with water at the foot of 400 m walls, forested slopes, a frozen lake, snow cover, rivers.
+  Road: fjord shelf road -> spiral tunnel (2 full turns, 7.5 m between levels, layers overlap) -> forest
+  roads (dense spruce, trunks collide) -> frozen lake crossing (ice, mu about 0.25) -> stone bridge over a
+  river -> village with red cabins and a stave church (gable roofs).
+  Surfaces: asphalt, packed snow, ice, deep snow bank beside the road (drag), gravel.
+  Effect: light falling snow, snow poles along the road edge.
+
+MAP 5  PORT MERIDIAN  (hilly harbour megacity, dusk to night)  - the 3D city map
+  Land: steep hills dropping to a harbour (San Francisco / Hong Kong feel), a river, a park hill.
+  Road: steep streets up to 14 % on two street grids at different angles, skyscrapers with setbacks, elevated
+  freeway with a 3-level interchange (surface, flyover, ramp), tunnel under the park hill, container port
+  (stacked containers, crane legs with a girder you drive under), 300 m cable-stayed bridge over the channel
+  (towers collide), narrow waterfront promenade.
+  Surfaces: asphalt, tram-rail strips (small grip loss), paving, wet-look road at night.
+
+Feature coverage: serpentines M1 M5(grid hairpins) / bridges all / tunnels M1 M2 M3 M4 M5 / narrow M1 M2 M3 M5 /
+overlapping roads M4 M5 / jumps M1 M3 / low grip M1 M2 M4.
+
+3. ENGINE WORK (pure logic first, no DOM, testable in Node)
+-----------------------------------------------------------
+E1  src/terrain/noise.js      Integer-hash value/gradient noise, fbm, ridged, domain warp, terracing (strata).
+E2  src/terrain/generate.js   Land generator: guides per map (peaks, valley lines, coast line, rivers, lake
+                              basins) -> base height, then thermal + droplet hydraulic erosion on the grid
+                              (deterministic), output Heightfield.
+E3  src/terrain/heightfield.js  class Heightfield {x0,z0,cell,n,data}: height(x,z) using the SAME triangle
+                              split as the mesh (a,c,b / b,c,d) so car and ground agree exactly; normal();
+                              slope(); bake(road) applies embankments. Field cell 3 m, up to 1024 x 1024.
+E4  src/terrain/roadPlanner.js  Waypoints (x,z only) -> smooth path -> vertical profile solver: y(s) follows
+                              the land (least squares + smoothness) under the grade limit; classifies each
+                              stretch ground / bridge / tunnel by R5; hairpin helper (climb a slope with n
+                              switchbacks, grade <= limit); validators (grade, radius, width, clearance).
+E5  src/terrain/carve.js      Cut and fill into the Heightfield per R4: nearest road hit per cell, slope
+                              limits by rock/soil mask, ditch, retaining-wall segments emitted as colliders.
+E6  src/track/world.js        Refactor onto Heightfield. Keep every public method and the layer logic.
+                              Surface map: per-cell surface id -> grip/drag/sound (asphalt, grass, gravel,
+                              sand, snow, ice, cobble). `terrainGrip` stays as a fallback.
+E7  src/physics/solids.js     Oriented box (SAT circle vs OBB), vertical cylinder, extruded convex polygon,
+                              all with bottom/top. Spatial hash by cell. Returns {nx,nz,depth} like today.
+                              Minimum effective thickness 1.0 m so fast cars cannot pass through thin walls.
+E8  src/maps/prepare.js       Pipeline: generate land -> plan road -> carve -> place objects (with colliders)
+                              -> build world. Same return shape plus `colliders`, `props`, `surfaces`.
+E9  Bake time budget: <= 4 s on a mid phone. Run in a module Worker with a progress bar; fallback to chunked
+    main-thread work. Heightfield is not stored in git.
+
+4. RENDERING WORK
+-----------------
+G1  Chunked terrain with 3 LOD rings (3 m near, 6 m mid, 24 m far), skirts against cracks, plus a far ring
+    from the same generator to ~10 km. Near mesh vertices equal physics vertices.
+G2  Terrain material: vertex colours + detail map + slope/height/biome rules (rock strata, scree, snow line,
+    sand, grass, wet banks). Rock faces get a darker banded look. Per-map palettes.
+G3  Road mesh: asphalt, shoulder gravel strip, edge lines, patches, cracks, rumble strips in bends.
+    Walls by map: stone parapet, steel guardrail with posts, jersey barrier, none at deliberate drops.
+G4  Bridges: arch, truss, cable-stayed, stone viaduct built from real members with piers to the ground.
+G5  Tunnels: curved liner along the path (spiral works), lights, portal wall built into the cut face, rock
+    hull; terrain triangle culling kept and tested so the mountain never shows through.
+G6  Buildings: Mesher.obb(), gable/hip/flat/stepped roofs, recessed window geometry, sills, cornices,
+    balconies, awnings, roof equipment, chimneys. Near = geometry, far = texture + normal look.
+G7  Instanced vegetation and rocks (spruce, cypress, olive, cactus, shrubs, boulders, scree). Each with a
+    collider when within 60 m of any drivable surface or on reachable ground; far ones are visual only.
+G8  Water: sea/lake planes with shore blend, river ribbons in carved channels, frozen-lake ice plane.
+G9  Per-map sky, sun angle, fog, ambient, night windows (emissive), snow particles on M4.
+G10 Quality tier setting (low/med/high) for phones: LOD radii, prop density, shadow size.
+
+5. TESTS AND TOOLS
+------------------
+T0  tools/preview.mjs: renders hillshade + contours + road overlay + elevation/grade/curvature plot to PNG
+    so I can inspect each land and road without a browser (the container cannot run WebGL).
+T1  Land: determinism (same seed, same hash), no NaN, height range, boundary rim is high enough/sea.
+T2  Road validators: grade <= limit, radius >= limit, width constant, stacked clearance >= 7 m, self-cross
+    only where authored, bridge depth and tunnel cover rules, centre line height == terrain+0.3 m.
+T3  Carve: slopes within limits, no spikes, no terrain above the road inside a tunnel except the mountain.
+T4  Solids: SAT vs brute force on 100k random cases, corner and edge cases, bottom/top, thin walls.
+T5  Existing tests stay green; tests for the 3 removed maps (cityArch, tunnel, ramp) are rewritten for the
+    new maps instead of deleted.
+
+6. PHYSICS BUG CAMPAIGN (after the maps exist)
+----------------------------------------------
+P1  Bot laps: every map, 3 difficulties, 5 laps each, headless. Must finish, no stuck > 4 s, no NaN, lap
+    times within 15 % of each other.
+P2  Fuzz: random pedals/steering for 5 simulated minutes x 20 seeds x 5 maps. Invariants every step: finite
+    state, speed < 130 m/s, car height within [ground - 0.05, ground + air time rule], position jump per
+    step <= speed*dt + 0.05 m, no overlap with any collider deeper than 0.3 m.
+P3  Wall angle sweep: 10, 30, 60, 90 degrees at 20, 50, 80 m/s into walls, parapets, rails, buildings:
+    never exits, never gains energy, no jitter.
+P4  Layers: drive through stacked-road crossings (M4 spiral, M5 interchange) at several speeds and offsets:
+    never snaps to the wrong level.
+P5  Portals and seams: bridge ends, tunnel mouths, chunk borders, LOD borders: no height step > 5 cm.
+P6  Jumps and drops: shortcuts, cliff edges, ramps: landing stable, no bounce loop, no tunnelling.
+P7  Steep ground: park on 12 % and 14 % grades (brake holds), hairpin at 10 % grade, crest and sag at speed.
+P8  Object collisions: glance building corners, containers, trunks, piers, crane legs, boats: no jitter,
+    no penetration, no sticking.
+P9  Car vs car on hairpins and in narrow streets (bots + ghost).
+P10 Water and hazard: falling in, respawn rules, shallow river drag.
+P11 Determinism: same inputs -> same final state (twice).
+P12 Map edge: drive at the rim and into the far terrain at full speed: always stopped by terrain/boundary.
+Every bug found: reproduce in a test first, then fix, then keep the test.
+
+7. PHASES, ORDER AND CHECKPOINTS
+--------------------------------
+PH0 Baseline: run `npm test`, record result. Remove nothing yet.
+PH1 Terrain core: E1 E2 E3 E5 E6 E7 + T1 T3 T4. Old maps still work on the new world through an adapter
+    until removed. Checkpoint: all old tests green.
+PH2 Road planner + validators + preview tool: E4 + T0 T2. Checkpoint: preview images of a test land.
+PH3 Rendering foundation: G1 G2 G3 G5 G6 (box/roof builder). Checkpoint: game loads one new map.
+PH4 MAP 1 Passo delle Aquile end to end (hardest: hairpins, tunnel, viaduct, gallery). Tune. Bot laps.
+PH5 MAP 2 Costa Dorada, PH6 MAP 3 Kestrel Mesa, PH7 MAP 4 Fjellvei, PH8 MAP 5 Port Meridian (each: author,
+    preview, validators, bot laps, a short list of what to eyeball in the browser).
+PH9 Menu integration: remove alpine/city/canyon from MAPS, new names/blurbs/kinds, menu minimap from the real
+    track, loading screen with progress, fallback for a saved map id that no longer exists (already falls
+    back to MAPS[0]); old scores/ghosts for removed ids stay in storage, harmless.
+PH10 Physics campaign P1-P12, fix, re-run everything. Final `npm test` green.
+Each phase ends with: list of changed files and unchanged files, a git patch for that phase, and at the end
+one combined patch (for GitHub Codespaces, as in earlier rounds). Responses show line-level changes for edited
+files and whole content only for new files.
+
+8. RISKS AND HOW THE PLAN ANSWERS THEM (self-criticism of this plan)
+--------------------------------------------------------------------
+- Size. Five maps plus an engine is a lot. Mitigation: engine proven on Map 1 first; each map ships alone.
+- Heightfield limit. It cannot hold overhangs, caves, true arches. Mitigation: those are authored objects
+  (rock arches, gallery roof, tunnel liner, bridges) with colliders; near-vertical rock uses steep cells plus
+  the existing steep-ground-is-a-wall rule and, where needed, extruded polygon colliders.
+- Mesh vs physics mismatch (car looks sunk or floating). Mitigation: same vertices, same triangle split,
+  tested in P5.
+- Phone performance. Mitigation: LOD, instancing, quality tier, bake in a worker, triangle budget checked per map
+  (target <= 600k visible triangles high tier, <= 250k low tier).
+- Cannot view WebGL here. Mitigation: numeric validators + my own software previews (T0); you check each map in
+  the browser at the end of its phase with a short checklist. I will say plainly what was verified by test
+  and what only you can judge visually.
+- Fast cars tunnelling through thin walls at 120 Hz. Mitigation: minimum collider thickness 1.0 m, step test P3.
+- Vehicle model is planar with per-wheel ground sampling. Steep hairpins, crests, sags and banking may expose
+  weaknesses. Mitigation: P7 and fixes limited to what the tests prove broken, no unrelated rewrites.
+- Bots may fail on 16 m hairpins. Mitigation: P1; adjust corner speed margin per map only if needed.
+- Stored data keyed by map id. New ids are new; old ids are ignored safely.
+- Bake time. Mitigation: worker, progress bar, coarse erosion pass, budget test in Node (must stay under limit).
+
+9. OUT OF SCOPE (unless you ask)
+--------------------------------
+Car damage, weather physics beyond surface grip, multiplayer changes, changes to suzuka/monza/oval/bowl,
+changes to menus other than the map list and loading screen.

@@ -86,8 +86,11 @@ const online = createOnline({ ...ONLINE_CONFIG, storage: getStorage() });
 // Sound, picture, effects, interface and touch settings (the car tuning lives in config/registry.js).
 const gameSettings = createGameSettings(getStorage(), { touch: window.matchMedia?.('(pointer: coarse)').matches ?? false });
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(pixelRatioFor(gameSettings.get('video.quality'), window.devicePixelRatio));
+// MSAA costs a lot of fill rate and memory; on a high-density screen the pixels are already small, so it is skipped there.
+const renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: 'high-performance' });
+let renderScale = 1; // adaptive resolution: 1 = full, lowered while the GPU cannot keep up
+const basePixelRatio = () => pixelRatioFor(gameSettings.get('video.quality'), window.devicePixelRatio);
+renderer.setPixelRatio(basePixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -189,13 +192,72 @@ document.body.appendChild(fpsCounter);
 let fpsFrames = 0;
 let fpsTime = 0;
 
+// Shadows: soft and sharp on High, plain and smaller on Medium, off on Low (they are the biggest per-pixel cost).
+let shadowKey = '';
+function applyShadowQuality(quality) {
+  const key = quality;
+  if (key === shadowKey) return;
+  shadowKey = key;
+  const on = quality !== 'low';
+  const size = quality === 'high' ? 2048 : 1024;
+  sun.castShadow = on;
+  renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  sun.shadow.mapSize.set(size, size);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  scene.traverse((o) => {
+    for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) m.needsUpdate = true; // shaders change with shadows
+  });
+}
+
+// Adaptive resolution. If frames are slow the picture is drawn at a lower resolution until they are not. When
+// lowering does not help (the CPU is the limit) it is undone, so the picture is never softened for nothing.
+const adapt = { avg: 16.7, cooldown: 2000, before: null, blockedUntil: 0 };
+function adaptResolution(rawMs) {
+  if (rawMs > 500) return; // a tab switch or a hitch, not a trend
+  adapt.avg += (rawMs - adapt.avg) * 0.08;
+  adapt.cooldown -= rawMs;
+  if (!gameSettings.get('video.autoScale')) {
+    if (renderScale !== 1) {
+      renderScale = 1;
+      applyGameSettings();
+    }
+    return;
+  }
+  if (adapt.cooldown > 0) return;
+  const now = performance.now();
+  if (adapt.before !== null) {
+    // Did the last change help?
+    if (adapt.avg > adapt.before.avg * 0.93 && adapt.before.scale > renderScale) {
+      renderScale = adapt.before.scale; // no: it is not the pixels
+      adapt.blockedUntil = now + 30000;
+      adapt.before = null;
+      adapt.cooldown = 1500;
+      applyGameSettings();
+      return;
+    }
+    adapt.before = null;
+  }
+  if (adapt.avg > 21 && renderScale > 0.55 && now > adapt.blockedUntil) {
+    adapt.before = { avg: adapt.avg, scale: renderScale };
+    renderScale = Math.max(0.55, renderScale * 0.85);
+    adapt.cooldown = 1200;
+    applyGameSettings();
+  } else if (adapt.avg < 13 && renderScale < 1) {
+    renderScale = Math.min(1, renderScale * 1.08);
+    adapt.cooldown = 2500;
+    applyGameSettings();
+  }
+}
+
 // Applies the game settings now, and again whenever one changes.
 function applyGameSettings() {
   const g = (id) => gameSettings.get(id);
   audio.setVolumes({ master: g('audio.master') / 100, sfx: g('audio.sfxVolume') / 100, music: g('audio.musicVolume') / 100, sfxOn: g('audio.sfx'), musicOn: g('audio.music') });
   document.documentElement.dataset.quality = g('video.quality'); // menus blur the game behind them on High only
-  const ratio = pixelRatioFor(g('video.quality'), window.devicePixelRatio);
+  const ratio = Math.max(0.4, basePixelRatio() * renderScale);
   if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  applyShadowQuality(g('video.quality'));
   fpsCounter.hidden = !g('video.fps');
   effects.setOptions({ skid: g('effects.skid'), smoke: g('effects.smoke'), smokeAmount: g('effects.smokeAmount') / 100, sparks: g('effects.sparks') });
   hudPanel.setOptions({ minimap: g('hud.minimap'), speedo: g('hud.speedo'), units: g('hud.units') });
@@ -273,9 +335,15 @@ function outlineFor(id) {
   if (!outlineCache.has(id)) {
     let data = null;
     try {
-      const { track } = prepareMap(mapById(id).build());
-      const stride = Math.max(1, Math.floor(track.points.length / 140));
-      data = { points: track.points.filter((_, i) => i % stride === 0).map((q) => [q.x, q.z]), length: track.length };
+      const cfg = mapById(id).build();
+      if (cfg.outline) {
+        const o = cfg.outline(); // land maps: the outline needs no terrain
+        data = { points: o.points, length: o.length };
+      } else {
+        const { track } = prepareMap(cfg);
+        const stride = Math.max(1, Math.floor(track.points.length / 140));
+        data = { points: track.points.filter((_, i) => i % stride === 0).map((q) => [q.x, q.z]), length: track.length };
+      }
     } catch {
       /* no preview for this track */
     }
@@ -289,7 +357,7 @@ const mainMenu = createMainMenu({
   getStorage,
   skins: SKINS,
   maps: MAPS,
-  onMapChange: (id) => installMap(prepareMap(mapById(id).build())),
+  onMapChange: (id) => withLoading(() => installMap(prepareMap(mapById(id).build()))),
   onSkinChange: (id) => {
     const skin = findSkin(id);
     player.model.setSkin(skin);
@@ -723,7 +791,7 @@ function placeAwayFromGround(x, y, z, me) {
   const lat = world.lateral(x, z, me.y + 1);
   const inTunnel = lat?.mode === 't';
   if (inTunnel) {
-    const limit = world.wallOffset - 1.2;
+    const limit = (lat.wallOffset ?? world.wallOffset) - 1.2;
     const excess = lat.offset - Math.max(-limit, Math.min(limit, lat.offset));
     x -= lat.nx * excess;
     z -= lat.nz * excess;
@@ -734,13 +802,18 @@ function placeAwayFromGround(x, y, z, me) {
   camera.position.set(x, y, z);
 }
 
+let lastJsMs = 0; // CPU time spent in the last renderer.render call (small + slow frames = the GPU is the limit)
 function render(alpha) {
   const now = performance.now();
+  adaptResolution(now - lastRender);
   const frameDt = Math.min((now - lastRender) / 1000, 0.1);
   fpsFrames++;
   fpsTime += frameDt;
   if (fpsTime >= 0.5) {
-    if (!fpsCounter.hidden) fpsCounter.textContent = `${Math.round(fpsFrames / fpsTime)} fps`;
+    if (!fpsCounter.hidden) {
+      const info = renderer.info.render;
+      fpsCounter.textContent = `${Math.round(fpsFrames / fpsTime)} fps | ${info.calls} calls | ${Math.round(info.triangles / 1000)}k tris | js ${lastJsMs.toFixed(1)} ms | res ${Math.round(renderScale * 100)}%`;
+    }
     fpsFrames = 0;
     fpsTime = 0;
   }
@@ -841,7 +914,9 @@ function render(alpha) {
   mapScene.update(camera.position);
 
   effects.update(frameDt, entrants, camera, renderer.domElement.height);
+  const t0 = performance.now();
   renderer.render(scene, camera);
+  lastJsMs = performance.now() - t0;
 
   hud.hidden = !racing || !gameSettings.get('hud.hints');
   if (racing) hud.textContent = touch.enabled
@@ -900,6 +975,21 @@ const headlight = new THREE.SpotLight(0xfff0cc, 0, 140, 0.55, 0.7, 1);
 headlight.position.set(1.8, 0.9, 0);
 headlight.target.position.set(30, -1, 0);
 player.model.root.add(headlight, headlight.target);
+
+// Land maps take a few seconds to build: show a banner first, then do the work.
+function withLoading(task) {
+  const el = document.createElement('div');
+  el.textContent = 'Building the land...';
+  el.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,10,14,.88);color:#fff;font:600 20px system-ui,sans-serif;z-index:9999';
+  document.body.appendChild(el);
+  setTimeout(() => {
+    try {
+      task();
+    } finally {
+      el.remove();
+    }
+  }, 40);
+}
 
 // Swaps the whole map: world, scenery, lighting, minimap and the starting grid.
 function installMap(next) {

@@ -189,8 +189,8 @@ export class BotDriver {
         gripMult *= c.fx.grip * (c.mistake === 'overcook' ? 1.12 : 1);
         if (c.mistake === 'dawdle') speedMult = 0.88;
       }
-      const room = tracker.track.width / 2 - 2.6;
       const here = points[tracker.index];
+      const room = here.width / 2 - 2.6;
       const lat = (car.x - here.x) * here.nx + (car.z - here.z) * here.nz;
       let drafting = false;
       const other = ctx.traffic ? this._carAhead(car, ctx.traffic) : null;

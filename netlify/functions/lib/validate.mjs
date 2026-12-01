@@ -14,9 +14,11 @@ export const MAP_LIMITS = {
   bowl: { lengthM: 963 },
   suzuka: { lengthM: 5802 },
   monza: { lengthM: 5788 },
-  city: { lengthM: 3446 },
-  alpine: { lengthM: 3757, shortcut: true },
-  canyon: { lengthM: 4071, shortcut: true },
+  alpine: { lengthM: 9015 },
+  coast: { lengthM: 5061 },
+  mesa: { lengthM: 6758 },
+  fjell: { lengthM: 6253 },
+  harbor: { lengthM: 4698 },
 };
 
 export function limitsFor(mapId) {

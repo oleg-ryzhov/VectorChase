@@ -4,6 +4,9 @@ import { Mesher } from './mesher.js';
 import { buildTerrainMesh } from '../track/terrainMesh.js';
 import { WALL_GAP, WALL_HEIGHT } from '../track/world.js';
 import { createTunnelCutter } from '../track/tunnelCut.js';
+import { buildFieldTerrain } from './fieldTerrain.js';
+import { bridgePiers, BRIDGE_DEPTH as DECK } from '../terrain/bridges.js';
+import { chalet, church, block } from './buildings.js';
 
 const TILE = 20; // m of road per texture repeat
 const TUNNEL_WALL = 3.4; // m
@@ -77,6 +80,8 @@ function facadeTextures() {
 
 const hex = (h) => new THREE.Color(h);
 
+const DRAW_DISTANCE = 2200; // m: props farther than this are skipped
+
 export function buildMapScene(prepared) {
   const { config, track, world, obstacles } = prepared;
   const theme = config.theme;
@@ -84,6 +89,7 @@ export function buildMapScene(prepared) {
   const { points: pts, width, spacing } = track;
   const n = pts.length;
   const hw = width / 2;
+  const hwAt = pts.map((p) => p.width / 2); // roads can change width
   const night = !!theme.night;
   const tanB = pts.map((p) => Math.tan(p.bank));
   const at = (i, o, h = 0) => {
@@ -104,7 +110,7 @@ export function buildMapScene(prepared) {
     const j = wrap(i);
     const va = pts[i].s / TILE;
     const vb = (pts[i].s + spacing) / TILE;
-    road.quad(at(i, hw), at(i, -hw), at(j, -hw), at(j, hw), [[0, va], [1, va], [1, vb], [0, vb]]);
+    road.quad(at(i, hwAt[i]), at(i, -hwAt[i]), at(j, -hwAt[j]), at(j, hwAt[j]), [[0, va], [1, va], [1, vb], [0, vb]]);
   }
   add(new THREE.Mesh(road.geometry(), roadMat), true);
 
@@ -114,25 +120,26 @@ export function buildMapScene(prepared) {
     const p = pts[0];
     return [p.x + p.nx * o + p.tx * k, p.y - o * tanB[0] + p.grade * k + 0.03, p.z + p.nz * o + p.tz * k];
   };
-  start.quad(along(hw, -2), along(-hw, -2), along(-hw, 2), along(hw, 2), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  start.quad(along(hwAt[0], -2), along(-hwAt[0], -2), along(-hwAt[0], 2), along(hwAt[0], 2), [[0, 0], [1, 0], [1, 1], [0, 1]]);
   const startTex = checkerTexture();
-  startTex.repeat.set(Math.max(1, Math.round(width / 3.5)), 1);
+  startTex.repeat.set(Math.max(1, Math.round((2 * hwAt[0]) / 3.5)), 1);
   add(new THREE.Mesh(start.geometry(), new THREE.MeshBasicMaterial({ map: startTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
 
   // ---- Walls (with gaps where the map has them) ----
-  const wallColors = (theme.kind === 'city' ? [[0.1, 0.9, 1], [1, 0.2, 0.8]] : theme.kind === 'oval' ? [[0.95, 0.95, 0.95], [0.15, 0.3, 0.8]] : [[0.85, 0.85, 0.85], [0.75, 0.2, 0.18]]);
+  const wallColors = (theme.kind === 'city' ? [[0.1, 0.9, 1], [1, 0.2, 0.8]] : theme.kind === 'oval' ? [[0.95, 0.95, 0.95], [0.15, 0.3, 0.8]] : theme.kind === 'alpine' || theme.kind === 'coast' ? [[0.62, 0.6, 0.56], [0.52, 0.5, 0.47]] : theme.kind === 'harbor' ? [[0.74, 0.74, 0.77], [0.58, 0.58, 0.62]] : theme.kind === 'fjell' ? [[0.8, 0.82, 0.85], [0.6, 0.62, 0.66]] : theme.kind === 'mesa' ? [[0.7, 0.45, 0.32], [0.6, 0.38, 0.27]] : [[0.85, 0.85, 0.85], [0.75, 0.2, 0.18]]);
   const walls = new Mesher({ colors: true });
   for (let i = 0; i < n; i++) {
     const j = wrap(i);
     const col = wallColors[Math.floor(pts[i].s / 6) % 2];
     for (const side of [1, -1]) {
       if (side > 0 ? pts[i].gr : pts[i].gl) continue;
-      const inner = side * (hw + WALL_GAP);
-      const outer = side * (hw + WALL_GAP + 0.5);
-      const P = (k, o, h) => at(k, o, h);
-      walls.quad(P(i, inner, 0), P(j, inner, 0), P(j, inner, WALL_HEIGHT), P(i, inner, WALL_HEIGHT), undefined, col);
-      walls.quad(P(i, inner, WALL_HEIGHT), P(j, inner, WALL_HEIGHT), P(j, outer, WALL_HEIGHT), P(i, outer, WALL_HEIGHT), undefined, col);
-      walls.quad(P(i, outer, WALL_HEIGHT), P(j, outer, WALL_HEIGHT), P(j, outer, 0), P(i, outer, 0), undefined, col);
+      const iI = side * (hwAt[i] + WALL_GAP);
+      const iJ = side * (hwAt[j] + WALL_GAP);
+      const oI = iI + side * 0.5;
+      const oJ = iJ + side * 0.5;
+      walls.quad(at(i, iI, 0), at(j, iJ, 0), at(j, iJ, WALL_HEIGHT), at(i, iI, WALL_HEIGHT), undefined, col);
+      walls.quad(at(i, iI, WALL_HEIGHT), at(j, iJ, WALL_HEIGHT), at(j, oJ, WALL_HEIGHT), at(i, oI, WALL_HEIGHT), undefined, col);
+      walls.quad(at(i, oI, WALL_HEIGHT), at(j, oJ, WALL_HEIGHT), at(j, oJ, 0), at(i, oI, 0), undefined, col);
     }
   }
   const wallMat = theme.kind === 'city'
@@ -157,17 +164,53 @@ export function buildMapScene(prepared) {
   // ---- Bridges: deck, side faces and pillars ----
   const concrete = new Mesher();
   const stoneMat = new THREE.MeshStandardMaterial({ color: night ? 0x3a3d48 : 0x9a9a96, roughness: 0.95, side: THREE.DoubleSide });
-  const pillarEvery = Math.max(1, Math.round(PILLAR_EVERY / spacing));
   for (let i = 0; i < n; i++) {
     if (pts[i].mode !== 'b') continue;
     const j = wrap(i);
-    for (const side of [1, -1]) concrete.quad(at(i, side * hw, 0), at(j, side * hw, 0), at(j, side * hw, -BRIDGE_DEPTH), at(i, side * hw, -BRIDGE_DEPTH));
-    concrete.quad(at(i, hw, -BRIDGE_DEPTH), at(i, -hw, -BRIDGE_DEPTH), at(j, -hw, -BRIDGE_DEPTH), at(j, hw, -BRIDGE_DEPTH));
-    if (i % pillarEvery === 0) {
-      const p = pts[i];
-      const top = p.y - BRIDGE_DEPTH;
-      const ground = world.terrainHeight(p.x, p.z);
-      if (top - ground > 1.5 && !world.roadBelow(p.x, p.z, top, 5)) concrete.box(p.x, ground - 2, p.z, 2.2, top - ground + 2, Math.min(hw * 1.4, 7), Math.atan2(p.tz, p.tx));
+    for (const side of [1, -1]) concrete.quad(at(i, side * hwAt[i], 0), at(j, side * hwAt[j], 0), at(j, side * hwAt[j], -DECK), at(i, side * hwAt[i], -DECK));
+    concrete.quad(at(i, hwAt[i], -DECK), at(i, -hwAt[i], -DECK), at(j, -hwAt[j], -DECK), at(j, hwAt[j], -DECK));
+  }
+  // Steel truss bridges: top chords, verticals and diagonals standing up from the deck edge.
+  const plate = (a, b, c, d) => {
+    concrete.quad(a, b, c, d);
+    concrete.quad(d, c, b, a);
+  };
+  for (let i = 0; i < n; i++) {
+    if (pts[i].mode !== 'b' || pts[i].style !== 'truss') continue;
+    const j = wrap(i);
+    for (const side of [1, -1]) {
+      const o = side * (hwAt[i] - 0.3);
+      const o2 = side * (hwAt[j] - 0.3);
+      plate(at(i, o, 6), at(j, o2, 6), at(j, o2, 6.8), at(i, o, 6.8)); // top chord
+      plate(at(i, o, 0), at(j, o2, 0), at(j, o2, 0.7), at(i, o, 0.7)); // bottom chord
+      if (i % 4 === 0) {
+        const k = Math.min(n - 1, i + 3);
+        const dir = (i / 4) % 2 === 0 ? 1 : -1;
+        const from = dir > 0 ? i : k;
+        const to = dir > 0 ? k : i;
+        plate(at(from, o, 0.3), at(from, o, 1), at(to, o, 6.8), at(to, o, 6.1)); // diagonal
+      }
+    }
+  }
+  const piers = bridgePiers(track, world);
+  for (const p of piers) concrete.box(p.x, p.y0, p.z, p.hx * 2, p.y1 - p.y0, p.hz * 2, p.yaw);
+  // Stone viaducts: spandrel walls over round arches between the piers.
+  for (let k = 0; k < piers.length - 1; k++) {
+    const A = piers[k];
+    const B = piers[k + 1];
+    if (A.style !== 'arch' || B.i - A.i > 14 || B.i < A.i) continue;
+    const span = (B.i - A.i) * spacing;
+    const R = Math.min(span / 2, Math.max(2, Math.min(A.y1 - A.y0, B.y1 - B.y0) - 4) * 0.75);
+    const steps = 10;
+    const hwA = hwAt[A.i] - 0.15;
+    const yAt = (t) => -DECK - 1 - R * (1 - Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)));
+    for (let q = 0; q < steps; q++) {
+      const ia = A.i + Math.round(((B.i - A.i) * q) / steps);
+      const ib = A.i + Math.round(((B.i - A.i) * (q + 1)) / steps);
+      const ya = yAt(q / steps);
+      const yb = yAt((q + 1) / steps);
+      for (const side of [1, -1]) concrete.quad(at(ia, side * hwA, ya), at(ib, side * hwA, yb), at(ib, side * hwA, -DECK), at(ia, side * hwA, -DECK));
+      concrete.quad(at(ia, hwA, ya), at(ia, -hwA, ya), at(ib, -hwA, yb), at(ib, hwA, yb));
     }
   }
   if (!concrete.empty) add(new THREE.Mesh(concrete.geometry(), stoneMat));
@@ -176,8 +219,9 @@ export function buildMapScene(prepared) {
   const liner = new Mesher();
   const frames = new Mesher();
   const lights = new Mesher();
-  const W = hw + WALL_GAP + 0.4;
+  const Wmax = Math.max(...hwAt) + WALL_GAP + 0.4;
   const ring = (i, extra = 0) => {
+    const W = hwAt[i] + WALL_GAP + 0.4;
     const w = W + extra;
     const wh = TUNNEL_WALL + extra;
     const ah = W * 0.5 + extra * 0.6;
@@ -217,16 +261,130 @@ export function buildMapScene(prepared) {
 
   // ---- Terrain and water ----
   const center = config.center ?? { x: 0, z: 0 };
-  add(buildTerrainMesh(world, theme, center, createTunnelCutter(pts, { halfWidth: W, wallH: TUNNEL_WALL })), true);
+  const inTube = createTunnelCutter(pts, { halfWidth: Wmax, wallH: TUNNEL_WALL });
+  if (world.field) group.add(buildFieldTerrain(world, theme, { inTube, tunnelPoints: pts.filter((p) => p.mode === 't'), quality: theme.quality ?? 2 }));
+  else add(buildTerrainMesh(world, theme, center, inTube), true);
   if (Number.isFinite(world.waterLevel)) {
     const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(theme.terrainSize, theme.terrainSize),
+      new THREE.PlaneGeometry(world.field ? 16000 : theme.terrainSize, world.field ? 16000 : theme.terrainSize),
       new THREE.MeshStandardMaterial({ color: theme.water ?? 0x1d5a8c, transparent: true, opacity: 0.88, roughness: 0.15, metalness: 0.2 })
     );
     water.rotation.x = -Math.PI / 2;
     water.position.set(center.x, world.waterLevel, center.z);
     group.add(water);
   }
+
+  for (const b of config.waterBodies ?? []) {
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(b.r + 14, 48), new THREE.MeshStandardMaterial({ color: theme.water ?? 0x1d5a8c, transparent: true, opacity: 0.9, roughness: 0.12, metalness: 0.2 }));
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.set(b.x, b.y, b.z);
+    group.add(lake);
+  }
+
+  for (const b of config.iceBodies ?? []) {
+    const ice = new THREE.Mesh(new THREE.CircleGeometry(b.r, 48), new THREE.MeshStandardMaterial({ color: 0xcfe3f0, roughness: 0.15, metalness: 0.1 }));
+    ice.rotation.x = -Math.PI / 2;
+    ice.position.set(b.x, b.y, b.z);
+    group.add(ice);
+  }
+
+  // ---- Houses, churches, trees and rocks from the map (all of them are solid too) ----
+  const props = prepared.props ?? {};
+  if (props.houses?.length || props.church || props.blocks?.length || props.lots?.length) {
+    const hm = new Mesher({ colors: true });
+    for (const b of props.blocks ?? []) hm.box(b.cx, b.y0, b.cz, b.w, b.h, b.d, b.yaw ?? 0, b.color);
+    for (const h of props.houses ?? []) chalet(hm, h);
+    for (const l of props.lots ?? []) block(hm, l);
+    if (props.church) church(hm, props.church);
+    add(new THREE.Mesh(hm.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })), true);
+  }
+  // Trees, rocks and lamps are split into 160 m cells, each its own InstancedMesh with its own bounds, so the
+  // camera only draws the cells in front of it (one big instanced mesh is always drawn whole).
+  const CELL = 160;
+  const cells = [];
+  const instanced = (list, parts, scaleY) => {
+    if (!list?.length) return;
+    const buckets = new Map();
+    for (const t of list) {
+      const key = `${Math.floor(t.x / CELL)},${Math.floor(t.z / CELL)}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(t);
+    }
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const rr = rng(77);
+    for (const items of buckets.values()) {
+      const meshes = parts.map((part) => new THREE.InstancedMesh(part.geometry, part.material, items.length));
+      items.forEach((t, k) => {
+        e.set(0, rr() * Math.PI * 2, 0);
+        m4.compose(v.set(t.x, t.y, t.z), q.setFromEuler(e), sc.set(t.s, t.s * scaleY, t.s));
+        const tone = rr();
+        meshes.forEach((mesh, i) => {
+          mesh.setMatrixAt(k, m4);
+          if (parts[i].tint) mesh.setColorAt(k, parts[i].tint(tone));
+        });
+      });
+      let cx = 0;
+      let cz = 0;
+      for (const t of items) {
+        cx += t.x / items.length;
+        cz += t.z / items.length;
+      }
+      meshes.forEach((mesh) => {
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.computeBoundingSphere(); // lets the camera skip cells that are out of view
+        mesh.frustumCulled = true;
+        group.add(mesh);
+        cells.push({ mesh, cx, cz });
+      });
+    }
+  };
+  const TREES = {
+    spruce: [
+      { geometry: new THREE.CylinderGeometry(0.3, 0.45, 3, 4).translate(0, 1.5, 0), material: new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 1 }) },
+      { geometry: new THREE.ConeGeometry(2.5, 9, 6).translate(0, 7, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.31 + t * 0.05, 0.45, 0.15 + t * 0.1) },
+    ],
+    olive: [
+      { geometry: new THREE.CylinderGeometry(0.25, 0.4, 2.6, 5).translate(0, 1.3, 0), material: new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 1 }) },
+      { geometry: new THREE.IcosahedronGeometry(2.6, 0).scale(1, 0.75, 1).translate(0, 3.6, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.22 + t * 0.06, 0.28, 0.3 + t * 0.12) },
+    ],
+    cypress: [
+      { geometry: new THREE.CylinderGeometry(0.25, 0.4, 2, 4).translate(0, 1, 0), material: new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }) },
+      { geometry: new THREE.ConeGeometry(1.4, 12, 6).translate(0, 7, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.33, 0.4, 0.12 + t * 0.08) },
+    ],
+    shrub: [
+      { geometry: new THREE.IcosahedronGeometry(1.4, 0).scale(1, 0.6, 1).translate(0, 0.7, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.15 + t * 0.07, 0.3, 0.3 + t * 0.12) },
+    ],
+    snowy: [
+      { geometry: new THREE.CylinderGeometry(0.3, 0.45, 3, 4).translate(0, 1.5, 0), material: new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 }) },
+      { geometry: new THREE.ConeGeometry(2.5, 9, 6).translate(0, 7, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.36, 0.2 + t * 0.1, 0.3 + t * 0.4) },
+    ],
+  };
+  instanced(props.trees, TREES[props.treeStyle ?? 'spruce'], 1);
+  for (const c of props.cylinders ?? []) {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(c.r1, c.r0, c.h, 16).translate(0, c.h / 2, 0), new THREE.MeshStandardMaterial({ color: c.color, roughness: 0.8 }));
+    body.position.set(c.x, c.y - 1, c.z);
+    group.add(body);
+    if (c.band) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(c.r1 * 1.01 + (c.r0 - c.r1) * 0.55, c.r1 * 1.01 + (c.r0 - c.r1) * 0.7, c.h * 0.16, 16), new THREE.MeshStandardMaterial({ color: c.band, roughness: 0.8 }));
+      band.position.set(c.x, c.y - 1 + c.h * 0.62, c.z);
+      group.add(band);
+    }
+    const top = new THREE.Mesh(new THREE.ConeGeometry(c.r1 * 1.5, 3.4, 16).translate(0, 1.7, 0), new THREE.MeshStandardMaterial({ color: 0x333840, roughness: 0.7 }));
+    top.position.set(c.x, c.y - 1 + c.h, c.z);
+    group.add(top);
+  }
+  instanced(props.lamps, [
+    { geometry: new THREE.CylinderGeometry(0.1, 0.16, 8, 6).translate(0, 4, 0), material: new THREE.MeshStandardMaterial({ color: 0x40444c, roughness: 0.8 }) },
+    { geometry: new THREE.SphereGeometry(0.42, 8, 6).translate(0, 8.2, 0), material: new THREE.MeshBasicMaterial({ color: 0xffe2a8 }) },
+  ], 1);
+  instanced(props.rocks, [
+    { geometry: new THREE.DodecahedronGeometry(1, 0).translate(0, 0.55, 0), material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), tint: (t) => new THREE.Color().setHSL(0.08, 0.06, 0.32 + t * 0.2) },
+  ], 0.7);
 
   // ---- Buildings, lamps and towers (city) ----
   if (theme.kind === 'city') {
@@ -377,6 +535,8 @@ export function buildMapScene(prepared) {
     // Keeps the sky centred on the camera.
     update(focus) {
       for (const o of follow) o.position.copy(focus);
+      // Cells beyond the fog are not worth a draw call.
+      for (const c of cells) c.mesh.visible = (c.cx - focus.x) ** 2 + (c.cz - focus.z) ** 2 < DRAW_DISTANCE ** 2;
     },
     dispose() {
       group.traverse((o) => {
