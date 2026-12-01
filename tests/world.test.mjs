@@ -60,7 +60,7 @@ test('grass is less grippy than the road', () => {
 
 test('lateral gives the signed distance from the centre line and the wall position', () => {
   const p = track.points[300];
-  assert.ok(Math.abs(world.wallOffset - 8.3) < 1e-9);
+  assert.ok(Math.abs(world.wallOffset - 8.05) < 1e-9);
   const right = world.lateral(p.x + p.nx * 5, p.z + p.nz * 5);
   const left = world.lateral(p.x - p.nx * 5, p.z - p.nz * 5);
   assert.ok(Math.abs(right.offset - 5) < 0.05, `right offset ${right.offset}`);

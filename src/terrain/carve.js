@@ -65,7 +65,11 @@ export function carveRoad(field, track, { cutSoil = 0.75, cutRock = 1.7 } = {}) 
       for (let i = i0; i <= i1; i++) {
         const px = x0 + i * cell;
         const pz = z0 + j * cell;
-        const t = clamp(((px - a.x) * dx + (pz - a.z) * dz) / len2, 0, 1);
+        const raw = ((px - a.x) * dx + (pz - a.z) * dz) / len2;
+        // Beyond the end of a ground stretch that continues as a bridge, the bridge decides: the level patch of the
+        // road must not spill past the abutment onto the deck.
+        if (ground && ((raw > 1 && b.mode === 'b') || (raw < 0 && a.mode === 'b'))) continue;
+        const t = clamp(raw, 0, 1);
         const qx = a.x + dx * t;
         const qz = a.z + dz * t;
         const d = Math.hypot(px - qx, pz - qz);
@@ -104,5 +108,34 @@ export function carveRoad(field, track, { cutSoil = 0.75, cutRock = 1.7 } = {}) 
     fill = Math.max(fill, v - nat[k]);
     data[k] = v;
   }
+  // Under a bridge deck the ground always stays well below it, even where it meets the end of an embankment.
+  for (let s = 0; s < n; s++) {
+    const a = points[s];
+    const b = points[(s + 1) % n];
+    if (a.mode !== 'b' || b.mode !== 'b') continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len2 = dx * dx + dz * dz || 1;
+    const reach = Math.max(a.width, b.width) / 2 + 1.5;
+    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach - x0) / cell));
+    const i1 = Math.min(size - 1, Math.ceil((Math.max(a.x, b.x) + reach - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - reach - z0) / cell));
+    const j1 = Math.min(size - 1, Math.ceil((Math.max(a.z, b.z) + reach - z0) / cell));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const px = x0 + i * cell;
+        const pz = z0 + j * cell;
+        const t = ((px - a.x) * dx + (pz - a.z) * dz) / len2;
+        if (t < 0 || t > 1) continue; // only beside the segment itself, not past its ends where the ground road may be
+        const d = Math.hypot(px - (a.x + dx * t), pz - (a.z + dz * t));
+        const half = (a.width + (b.width - a.width) * t) / 2;
+        if (d > half + 1.5) continue;
+        const k2 = j * size + i;
+        const top = a.y + (b.y - a.y) * t - 1.6;
+        if (data[k2] > top) data[k2] = top;
+      }
+    }
+  }
+
   return { cut, fill };
 }

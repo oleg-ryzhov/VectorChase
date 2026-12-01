@@ -133,6 +133,7 @@ export function buildMapScene(prepared) {
     const col = wallColors[Math.floor(pts[i].s / 6) % 2];
     for (const side of [1, -1]) {
       if (side > 0 ? pts[i].gr : pts[i].gl) continue;
+      if (world.field && pts[i].mode === 'g') continue; // open country: no rails beside ground roads
       const iI = side * (hwAt[i] + WALL_GAP);
       const iJ = side * (hwAt[j] + WALL_GAP);
       const oI = iI + side * 0.5;

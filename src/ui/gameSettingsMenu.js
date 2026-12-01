@@ -7,7 +7,7 @@ import { ITEMS, TABS, isVisible } from '../config/gameSettings.js';
 import { ensureTheme, iconButton, actionButton, sliderRow, toggleRow, choiceRow, buttonRow, keyRow } from './widgets.js';
 
 // settings: from createGameSettings. onEditLayout(): opens the touch editor. onClose(): after the screen closes.
-export function createGameSettingsMenu({ settings, onEditLayout = () => {}, onClose = () => {} }) {
+export function createGameSettingsMenu({ settings, onEditLayout = () => {}, onAction = () => {}, onClose = () => {} }) {
   ensureTheme();
   const root = el('div', 'vc-screen');
   root.id = 'game-settings';
@@ -54,7 +54,7 @@ export function createGameSettingsMenu({ settings, onEditLayout = () => {}, onCl
         },
       });
     } else {
-      row = buttonRow({ label: item.label, hint: item.hint, buttonLabel: item.buttonLabel, iconName: item.icon, onClick: () => onEditLayout() });
+      row = buttonRow({ label: item.label, hint: item.hint, buttonLabel: item.buttonLabel, iconName: item.icon, onClick: () => (item.id === 'controls.editLayout' ? onEditLayout() : onAction(item.id)) });
     }
     if (item.requires) row.node.classList.add('vc-dep');
     rows.set(item.id, { item, node: row.node, set: row.set });

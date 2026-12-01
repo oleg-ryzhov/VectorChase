@@ -88,10 +88,10 @@ for (const [id, p] of Object.entries(prepared)) {
     }
   });
 
-  test(`${id}: the edge of the map is closed`, () => {
+  test(`${id}: no invisible wall at the edge of the map, but leaving it is fatal for the car`, () => {
     const f = world.field;
-    assert.ok(world.solid(f.x0 + 10, 0, 100, 0.95));
-    assert.ok(world.solid(0, f.z1 - 10, 100, 0.95));
+    assert.ok(world.hazard(f.x0 - 1, 0, 100));
+    assert.ok(world.hazard(0, f.z1 + 1, 100));
   });
 
   test(`${id}: random driving for 90 s with collisions stays sane`, () => {
@@ -124,37 +124,23 @@ for (const [id, p] of Object.entries(prepared)) {
     }
   });
 
-  test(`${id}: driving into the road wall at any angle never gets through`, () => {
-    resetAll();
-    const spec = readCarSpec();
-    // A long straight, level stretch of plain road (a crest at 50 m/s would launch the car off the road).
-    const flat = (i) => {
-      for (let k = 0; k < 30; k++) {
-        const q = track.points[(i + k) % track.points.length];
-        if (q.mode !== 'g' || Math.abs(q.curvature) > 2e-4 || q.gl || q.gr || Math.abs(q.grade) > 0.04) return false;
-      }
-      return true;
-    };
-    const idx = track.points.findIndex((q, i) => i > 50 && flat(i));
-    assert.ok(idx > 0, 'a straight level stretch exists');
-    const q = track.points[idx];
-    for (const deg of [10, 30, 60, 90]) {
-      for (const speed of [20, 50]) {
-        const yaw = Math.atan2(q.tz, q.tx) + (deg * Math.PI) / 180;
-        const car = new Vehicle({ x: q.x, z: q.z, yaw, y: q.y, ground: world });
-        car.u = speed;
-        let worst = 0;
-        for (let k = 0; k < 360; k++) {
-          car.step(DT, { analog: true, throttle: 0, brake: 0, steer: 0 });
-          resolveCollisions([car], world, spec);
-          const lat = world.lateral(car.x, car.z, car.y);
-          worst = Math.max(worst, Math.abs(lat?.offset ?? 99) - lat.wallOffset);
-        }
-        assert.ok(worst < 0.5, `${deg} deg at ${speed} m/s went ${worst} m past the wall`);
+  test(`${id}: open country: no wall beside ground roads, rails stay on bridges`, () => {
+    let ground = 0;
+    let bridge = 0;
+    for (let i = 0; i < track.points.length; i += 5) {
+      const q = track.points[i];
+      const lat = world.lateral(q.x + q.nx * (q.width / 2 + 0.5), q.z + q.nz * (q.width / 2 + 0.5), q.y);
+      if (!lat) continue;
+      if (q.mode === 'g') {
+        ground++;
+        assert.equal(lat.wall, false, `wall beside ground road at ${i}`);
+      } else if (q.mode === 'b' && !q.gl && !q.gr) {
+        bridge++;
+        assert.equal(lat.wall, true, `no rail on bridge at ${i}`);
       }
     }
+    assert.ok(ground > 0);
   });
-
   test(`${id}: same land twice (deterministic)`, () => {
     const again = prepareMap(MAPS.find((m) => m.id === id).build());
     assert.equal(again.track.length, track.length);

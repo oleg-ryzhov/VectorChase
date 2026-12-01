@@ -194,6 +194,20 @@ export function createEffects(scene, world) {
       }
     },
 
+    // A car blowing up: a fireball, black smoke and flying debris.
+    explode(x, y, z) {
+      const burst = (count, speed, up, life, size, color, lift) => {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const v = speed * (0.3 + Math.random() * 0.7);
+          pool.emit({ x, y, z, vx: Math.cos(a) * v, vy: up * (0.4 + Math.random()), vz: Math.sin(a) * v, life: life * (0.6 + Math.random() * 0.6), startSize: size, endSize: size * 3, alpha: 1, color, lift });
+        }
+      };
+      burst(60, 9, 6, 0.9, 1.6, [1, 0.55, 0.12], 3); // fire
+      burst(40, 6, 7, 2.2, 2.2, [0.12, 0.12, 0.12], 2); // smoke
+      burst(60, 14, 9, 1.1, 0.25, [1, 0.8, 0.3], -9.8); // sparks and debris
+    },
+
     clear() {
       skid.clear();
       pool.clear();

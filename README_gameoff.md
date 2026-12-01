@@ -4,9 +4,7 @@ Hi!
 
 I'm Oleg, a solo teenage JavaScript game hobbyist and this is my GitHub Game-Off 2026 (SHIFT) project. (Also it's my first time participating in a coding competition.)
 
-Play VectorChase Live in Your Browser --> vector-chase.netlify.app
-
-**Note: If you see a link, copy it into your browser, I couldn't make it to open properly from the github page)
+[Play VectorChase Live in Your Browser](vector-chase.netlify.app)
 
 <H2>Project Backstory</H2>
 
@@ -22,13 +20,12 @@ Well, not much to say here. This project was built using AI-assisted coding. Whi
 
 <H2>How to Play My Game</H2>
 
-To make it easy for anyone to test without downloading anything, my games are playable directly in a web browser. Unlike my earlier single-file projects, VectorChase uses Node.js as a local build tool to compile the project (read README.md for local setup details), which is why the compiled web build is hosted live on vector-chase.netlify.app.
+To make it easy for anyone to test without downloading anything, my games are playable directly in a web browser. Unlike my earlier single-file projects, VectorChase uses Node.js as a local build tool to compile the project (read README.md for local setup details), which is why the compiled web build is hosted live on [vector-chase.netlify.app](vector-chase.netlify.app).
 
 <H2>Quick Guide for New Players</H2>
 
-When you first enter the game, write your preferred username and press Register. Profiles and scores are currently saved locally in your browser's localStorage (cloud leaderboards are planned for a future update). After you have registered, you can select your skin in the Garage (I personally think Aurora and Inferno are the best ones but see for yourself). Next, choose the map you want to play (4 maps are copies of real-life tracks - Suzuka, Monza, and the two Thunderbolt tracks - and the other 5 are fictional, featuring mountains, coasts, tunnels and bridges), how many bots you want to play against, and their difficulty. When you have selected everything, press Start. In the race, you control the car with WASD. By pressing C you can switch POVs, and can click drag the mouse to look around in 3rd person. But the most interesting part comes when you press E, which opens the physics tuner where you can change the car's parameters (or just load ready presets).
+When you first enter the game, write your preferred username and press Register. Profiles and scores are currently saved locally in your browser's localStorage (cloud leaderboards are planned for a future update). After you have registered, you can select your skin in the Garage (I personally think Aurora and Inferno are the best ones but see for yourself). Next, choose the map you want to play (2 maps are copies of real-life tracks - Suzuka and Monza - and the other 7 are fictional, including 5 landscape maps with mountains, coasts, tunnels and bridges), how many bots you want to play against, and their difficulty. When you have selected everything, press Start. In the race, you control the car with WASD. By pressing C you can switch POVs, and can click drag the mouse to look around in 3rd person. But the most interesting part comes when you press E, which opens the physics tuner where you can change the car's parameters (or just load ready presets).
 
 I hope you like this game, and merry early Christmas!
-
 
 P.S. please do check out my other projects, and I would be really happy to receive some feedback about VectorChase outside the competition, since this is a long-term project. You can reach me by email oleg.ryzhov@proton.me or by leaving comments on this project.

@@ -43,8 +43,7 @@ export function createRaceUi() {
   status.hidden = true;
   const mainLine = el('div');
   const subLine = el('div', 'rs-sub');
-  const warning = el('div', 'rs-warn');
-  status.append(mainLine, subLine, warning);
+  status.append(mainLine, subLine);
 
   const countdown = el('div');
   countdown.id = 'race-countdown';
@@ -65,7 +64,6 @@ export function createRaceUi() {
       status.hidden = false;
       mainLine.textContent = `P${position}/${total} | Lap ${lap}/${laps} | ${formatTime(time)}`;
       subLine.textContent = bestLap === null ? '' : `Best lap ${formatTime(bestLap)}`;
-      warning.textContent = offTrack ? 'OFF TRACK - get back on the road' : '';
     },
     // seconds ahead (negative) or behind (positive) the ghost at this point of the lap; null hides it
     setGhostDelta(delta) {
@@ -95,6 +93,14 @@ export function createRaceUi() {
       );
       if (fullscreenSupported()) grid.append(actionButton('Full screen', 'expand', () => toggleFullscreen(), 'wide'));
       pause.append(el('h2', '', 'Paused'), grid);
+      pause.hidden = false;
+    },
+    showCrash({ onRestart, onMenu }) {
+      ensureTheme();
+      pause.replaceChildren();
+      const grid = el('div', 'rp-grid');
+      grid.append(actionButton('Restart', 'reset', onRestart, 'primary'), actionButton('Main menu', 'flag', onMenu));
+      pause.append(el('h2', '', 'You crashed'), grid);
       pause.hidden = false;
     },
     hidePause() {

@@ -2,7 +2,7 @@
 // Several road layers can sit above the same (x, z); queries take the car's height (y) to pick one.
 // Pure logic: no DOM or Three.js imports.
 
-export const WALL_GAP = 0.3; // m between the road edge and the wall
+export const WALL_GAP = 0.05; // m between the road edge and the wall (the rail stands right at the edge)
 export const WALL_HEIGHT = 1.2; // m
 
 const SHOULDER = 14; // m of flat ground beside the road edge
@@ -248,14 +248,6 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
   // A solid thing at (x, z) for a circle of radius r at height y, as { nx, nz, depth } with the
   // normal pointing from the car into the thing, or null.
   function solid(x, z, y, r = 0.95) {
-    if (bounds) {
-      // The edge of the map is a wall, so nobody drives into the unbuilt distance.
-      const m = 30;
-      if (x < bounds.x0 + m + r) return { nx: -1, nz: 0, depth: bounds.x0 + m + r - x };
-      if (x > bounds.x1 - m - r) return { nx: 1, nz: 0, depth: x - (bounds.x1 - m - r) };
-      if (z < bounds.z0 + m + r) return { nx: 0, nz: -1, depth: bounds.z0 + m + r - z };
-      if (z > bounds.z1 - m - r) return { nx: 0, nz: 1, depth: z - (bounds.z1 - m - r) };
-    }
     const list = obGrid.get(Math.floor(x / OB_CELL) * 100003 + Math.floor(z / OB_CELL));
     if (list) {
       for (const i of list) {
@@ -345,7 +337,8 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
         }
       }
       if (!best) return null;
-      return { offset: best.offset, nx: best.nx, nz: best.nz, mode: best.mode, wall: !(best.offset > 0 ? best.gr : best.gl), wallOffset: best.half + WALL_GAP };
+      // Land maps are open country: no walls beside ground roads.
+      return { offset: best.offset, nx: best.nx, nz: best.nz, mode: best.mode, wall: !(best.offset > 0 ? best.gr : best.gl) && !(field && best.mode === 'g'), wallOffset: best.half + WALL_GAP };
     },
     // Highest surface at or just above height y (null if there is none): where a camera can rest.
     floorHeight(x, z, y) {
@@ -362,7 +355,7 @@ export function createWorld(track, baseHeight = () => 0, opts = {}) {
       return layerHits(x, z).some((l) => Math.abs(l.offset) < l.half + margin && roadHeight(l) < y - 2);
     },
     solid,
-    hazard: (x, z, y) => y < waterLevel + 0.3 || y < killY || waterBodies.some((b) => y < b.y + 0.3 && Math.hypot(x - b.x, z - b.z) < b.r),
+    hazard: (x, z, y) => (bounds !== null && (x < bounds.x0 || x > bounds.x1 || z < bounds.z0 || z > bounds.z1)) || y < waterLevel + 0.3 || y < killY || waterBodies.some((b) => y < b.y + 0.3 && Math.hypot(x - b.x, z - b.z) < b.r),
     // Horizontal distance to the nearest road of any layer (for placing scenery).
     roadDistance(x, z) {
       let best = Infinity; // distance to the road edge, using each stretch's own width

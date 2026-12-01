@@ -28,6 +28,8 @@ import { createGameSettings, pixelRatioFor, fovFor } from './config/gameSettings
 import { createGameSettingsMenu } from './ui/gameSettingsMenu.js';
 import { createTouchEditor } from './ui/touchEditor.js';
 import { createFullscreenGate } from './ui/fullscreen.js';
+import { createTutorial } from './ui/tutorial.js';
+import { uiSound } from './ui/uiSound.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { PERSONALITIES } from './ai/personalities.js';
 import { createMainMenu } from './ui/mainMenu.js';
@@ -50,7 +52,11 @@ const PITCH_PER_ACCEL = 0.0035; // rad of body pitch per m/s^2
 const ROLL_PER_ACCEL = 0.004; // rad of body roll per m/s^2
 const MAX_BODY_ANGLE = 0.06;
 const MENU_TIME_SCALE = 0.1; // simulation speed while the settings menu is open
+const TUTORIAL_TIME_SCALE = 0.25; // simulation speed while a race hint is on screen
 const TIME_EASE_RATE = 10; // 1/s
+const DEATH_IMPACT_SPEED = 32; // m/s of closing speed into a wall or object (about 115 km/h straight on): this kills
+const FALL_DEATH = 30; // m: landing from a fall this long kills
+const DEATH_TIME_SCALE = 0.3; // slow motion while the car blows up
 const SPARK_SPEED_LOSS = 2.5; // m/s lost in one physics step that counts as an impact
 
 const GRID_FIRST_GAP = 12; // m behind the start line for the first row
@@ -159,7 +165,18 @@ const stepper = new FixedStepper(1 / 120, 8);
 const controls = { forward: false, back: false, left: false, right: false, handbrake: false };
 const settingsMenu = createSettingsMenu({ getStorage, settings: gameSettings });
 const touchEditor = createTouchEditor({ settings: gameSettings });
-const gameMenu = createGameSettingsMenu({ settings: gameSettings, onEditLayout: () => touchEditor.open() });
+let tutorialHold = false; // a race hint is on screen: the game runs slowly
+const tutorial = createTutorial({ getStorage, onHold: (value) => (tutorialHold = value) });
+uiSound.install();
+const gameMenu = createGameSettingsMenu({
+  settings: gameSettings,
+  onEditLayout: () => touchEditor.open(),
+  onAction: (id) => {
+    if (id !== 'tutorial.replay') return;
+    tutorial.replay();
+    gameMenu.close(); // the hints for the screen behind it start right away
+  },
+});
 // True while any settings screen is on top of the game: input goes to it, not to the car.
 const overlayOpen = () => settingsMenu.isOpen || gameMenu.isOpen || touchEditor.isOpen;
 // On a phone or tablet the game is only played full screen: if it ends mid-race, the race pauses.
@@ -260,6 +277,7 @@ function applyGameSettings() {
   applyShadowQuality(g('video.quality'));
   fpsCounter.hidden = !g('video.fps');
   effects.setOptions({ skid: g('effects.skid'), smoke: g('effects.smoke'), smokeAmount: g('effects.smokeAmount') / 100, sparks: g('effects.sparks') });
+  uiSound.setOptions({ enabled: g('audio.ui'), volume: g('audio.master') / 100 });
   hudPanel.setOptions({ minimap: g('hud.minimap'), speedo: g('hud.speedo'), units: g('hud.units') });
 }
 gameSettings.subscribe(applyGameSettings);
@@ -316,6 +334,7 @@ function placeOnGrid(list) {
 
 // Puts a car back on the centre line where it last made progress.
 function respawn(e) {
+  if (e.isPlayer) fallTop = null;
   if (e.isPlayer) lastSpeed = 0; // the sudden stop is not a crash
   if (e.isPlayer && ghost) ghost.dirty = true; // a lap with a respawn is not saved as a best lap
   const { points, spacing } = track;
@@ -325,6 +344,37 @@ function respawn(e) {
   e.stuckTime = 0;
   e.offRoadTime = 0;
   e.driver?.abort();
+}
+
+// ---- Death ----------------------------------------------------------------------------
+// A very hard crash blows the car up and ends the run: slow motion, then Restart or Main menu.
+let fallTop = null; // height where the player's current jump peaked
+let dead = false;
+let deadScreen = false;
+let deadTimer = null;
+
+function killPlayer() {
+  if (dead) return;
+  dead = true;
+  const c = player.car;
+  effects.explode(c.x, c.y + 0.6, c.z);
+  player.model.root.visible = false;
+  c.u = 0;
+  c.v = 0;
+  c.r = 0;
+  deadTimer = setTimeout(() => {
+    deadScreen = true;
+    raceUi.showCrash({ onRestart: startRace, onMenu: backToMenu });
+  }, 1600);
+}
+
+function clearDeath() {
+  fallTop = null;
+  clearTimeout(deadTimer);
+  dead = false;
+  deadScreen = false;
+  player.model.root.visible = true;
+  raceUi.hidePause();
 }
 
 // ---- Menu and race flow ---------------------------------------------------------------
@@ -472,7 +522,7 @@ let lastCountText = '';
 function audioFrame() {
   const c = player.car;
   const speed = Math.abs(c.u);
-  const active = race !== null && race.phase !== 'finished' && !paused;
+  const active = race !== null && race.phase !== 'finished' && !paused && !dead;
   if (active) {
     const crash = crashStrength(lastSpeed - speed);
     if (crash > 0.05) audio.thud(crash);
@@ -527,6 +577,7 @@ function clearBots() {
 }
 
 function startRace() {
+  clearDeath();
   setPaused(false);
   lastCountText = '';
   lastSpeed = 0; // the car was just put back on the grid: not a crash
@@ -562,9 +613,11 @@ function startRace() {
   resultsShown = false;
   raceUi.hideResults();
   mainMenu.hide();
+  uiSound.play('start');
 }
 
 function backToMenu() {
+  clearDeath();
   setPaused(false);
   clearGhost();
   clearBots();
@@ -676,16 +729,33 @@ function limitAngle(angle) {
   return Math.max(-MAX_BODY_ANGLE, Math.min(MAX_BODY_ANGLE, angle));
 }
 
+// The screen that is in front of the game, so the tutorial can show the hints for it.
+function currentScreen() {
+  if (dead) return null;
+  if (gameMenu.isOpen) return 'settings';
+  if (settingsMenu.isOpen) return 'tuner';
+  if (paused) return 'pause';
+  if (race !== null && resultsShown) return 'results';
+  if (isRacing()) return 'race';
+  return mainMenu.isOpen ? 'menu' : null;
+}
+let lastScreen = null;
+
 function beforeFrame(frameDt) {
   // Read per-frame input here, never inside fixedUpdate.
   if (!isRacing() && paused) setPaused(false);
-  if (isRacing() && !overlayOpen() && !overlayWasOpen && input.wasPressed('Escape')) setPaused(!paused);
+  const screen = currentScreen();
+  if (screen !== lastScreen) {
+    lastScreen = screen;
+    tutorial.screenChanged(screen);
+  }
+  if (isRacing() && !dead && !overlayOpen() && !overlayWasOpen && input.wasPressed('Escape')) setPaused(!paused);
   overlayWasOpen = overlayOpen();
-  if (isRacing() && !paused && input.wasPressed('KeyE')) settingsMenu.toggle();
+  if (isRacing() && !dead && !paused && input.wasPressed('KeyE')) settingsMenu.toggle();
   if (isRacing() && !paused && !overlayOpen() && input.wasPressed('KeyC')) {
     cycleCamera();
   }
-  const driving = race !== null && race.phase === 'racing' && !overlayOpen() && !paused;
+  const driving = race !== null && race.phase === 'racing' && !overlayOpen() && !paused && !dead;
 
   // The car is released while the settings menu is open.
   controls.forward = driving && (input.isDown('KeyW') || input.isDown('ArrowUp'));
@@ -701,9 +771,9 @@ function beforeFrame(frameDt) {
   controls.steer = driving && touch.state.steering ? touch.state.steer : undefined;
 
   // Time slows down while the settings menu is open and eases back afterwards.
-  const target = settingsMenu.isOpen ? MENU_TIME_SCALE : 1;
+  const target = settingsMenu.isOpen ? MENU_TIME_SCALE : dead ? DEATH_TIME_SCALE : tutorialHold ? TUTORIAL_TIME_SCALE : 1;
   const diff = target - stepper.timeScale;
-  stepper.timeScale = paused
+  stepper.timeScale = paused || deadScreen
     ? 0
     : Math.abs(diff) < 0.001
       ? target
@@ -719,27 +789,41 @@ function fixedUpdate(dt) {
   if (race.phase !== 'racing') return;
 
   const spec = readCarSpec();
-  for (const e of entrants) {
+  const live = dead ? entrants.filter((e) => !e.isPlayer) : entrants; // a dead player's wreck takes no part
+  for (const e of live) {
     e.car.step(dt, e.isPlayer ? controls : e.driver.drive(e.car, e.tracker, spec, { dt, traffic: entrants.map((x) => x.car) }));
   }
 
-  // A sudden loss of speed during collision handling is an impact: throw sparks.
-  const before = entrants.map((e) => Math.hypot(e.car.u, e.car.v));
+  // A sudden loss of speed during collision handling is an impact: throw sparks. A big one kills the player.
+  const before = live.map((e) => Math.hypot(e.car.u, e.car.v));
   resolveCollisions(
-    entrants.map((e) => e.car),
+    live.map((e) => e.car),
     world,
     spec
   );
   let playerCrashed = false;
-  entrants.forEach((e, i) => {
+  let playerDied = false;
+  live.forEach((e, i) => {
     const lost = before[i] - Math.hypot(e.car.u, e.car.v);
     if (e.isPlayer && lost > SPARK_SPEED_LOSS) playerCrashed = true;
+    if (e.isPlayer && e.car.impact > DEATH_IMPACT_SPEED) playerDied = true;
     if (lost > SPARK_SPEED_LOSS) effects.spark(e.car.x, e.car.y + 0.5, e.car.z, Math.min(30, Math.round(lost * 3)));
   });
 
+  // A long fall kills: measured from the highest point of the jump to where the wheels touch down.
+  if (!dead) {
+    const pc = player.car;
+    if (pc.airborne) fallTop = Math.max(fallTop ?? pc.y, pc.y);
+    else {
+      if (fallTop !== null && fallTop - pc.y > FALL_DEATH) playerDied = true;
+      fallTop = null;
+    }
+  }
+  if (playerDied) killPlayer();
   style.update(dt, player.car, { crashed: playerCrashed });
 
   for (const e of entrants) {
+    if (dead && e.isPlayer) continue;
     e.tracker.update(e.car.x, e.car.z, e.car.y, !e.car.airborne);
     // Falling into water or off the world puts the car back on the road.
     if (world.hazard(e.car.x, e.car.z, e.car.y)) respawn(e);
@@ -750,13 +834,13 @@ function fixedUpdate(dt) {
       e.stuckTime = Math.abs(e.car.u) < 1.5 ? e.stuckTime + dt : 0;
       e.offRoadTime = e.tracker.offTrack ? e.offRoadTime + dt : 0;
       const slack = e.isPlayer ? 2 : 1;
-      if (e.stuckTime > STUCK_SECONDS * slack || e.offRoadTime > OFF_ROAD_SECONDS * slack) respawn(e);
+      if (e.stuckTime > STUCK_SECONDS * slack || (!e.isPlayer && e.offRoadTime > OFF_ROAD_SECONDS)) respawn(e);
     }
   }
   race.update(dt);
   trackGhost();
 
-  if (race.phase === 'finished' && !resultsShown) {
+  if (race.phase === 'finished' && !resultsShown && !dead) {
     resultsShown = true;
     finishRace();
   }

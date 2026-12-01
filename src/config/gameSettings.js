@@ -24,6 +24,7 @@ export const ITEMS = [
   { id: 'audio.sfxVolume', tab: 'audio', type: 'slider', label: 'Effects volume', min: 0, max: 100, step: 5, unit: '%', default: 80, requires: [['audio.sfx', 'eq', true]] },
   { id: 'audio.music', tab: 'audio', type: 'toggle', label: 'Music', default: true },
   { id: 'audio.musicVolume', tab: 'audio', type: 'slider', label: 'Music volume', min: 0, max: 100, step: 5, unit: '%', default: 35, requires: [['audio.music', 'eq', true]] },
+  { id: 'audio.ui', tab: 'audio', type: 'toggle', label: 'Menu sounds', hint: 'Clicks and ticks in the menus', default: true },
 
   { id: 'video.fov', tab: 'video', type: 'slider', label: 'Field of view', min: 55, max: 110, step: 1, unit: '°', default: 72 },
   { id: 'video.speedFov', tab: 'video', type: 'toggle', label: 'Speed stretch', hint: 'Widen the view as you go faster', default: true },
@@ -41,6 +42,7 @@ export const ITEMS = [
   { id: 'hud.speedo', tab: 'hud', type: 'toggle', label: 'Speedometer', default: true },
   { id: 'hud.units', tab: 'hud', type: 'choice', label: 'Speed units', options: [['kph', 'km/h'], ['mph', 'mph']], default: 'kph', requires: [['hud.speedo', 'eq', true]] },
   { id: 'hud.hints', tab: 'hud', type: 'toggle', label: 'Control hints', default: true },
+  { id: 'tutorial.replay', tab: 'hud', type: 'action', label: 'Tutorial', hint: 'Show the on-screen hints again', buttonLabel: 'Replay tutorial', icon: 'reset' },
 
   { id: 'controls.touchMode', tab: 'controls', type: 'choice', label: 'On-screen controls', hint: 'Auto shows them on touch screens', options: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], default: 'auto' },
   { id: 'controls.scheme', tab: 'controls', type: 'choice', label: 'Steering style', options: [['pad', 'Slide pad'], ['arrows', 'Arrows']], default: 'pad', requires: [['controls.touchMode', 'ne', 'off']] },

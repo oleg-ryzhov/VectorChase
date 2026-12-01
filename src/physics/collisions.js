@@ -9,7 +9,7 @@ const CIRCLE_OFFSETS = [1.35, 0, -1.35]; // m forward of the centre of gravity
 const RESTITUTION = 0.3; // bumpers and crumple zones absorb most of the bounce
 const BOUNCE_THRESHOLD = 0.5; // m/s: slower impacts do not bounce
 const CAR_FRICTION = 0.15;
-const WALL_FRICTION = 0.35; // rubber or metal scraping along a barrier
+const WALL_FRICTION = 0.8; // rubber or metal scraping along a barrier: it drags the car down hard
 const SLOP = 0.005; // m of extra separation so cars do not stay in contact
 
 // A car as a rigid body: world velocity of the centre of gravity and yaw rate.
@@ -58,6 +58,9 @@ function impulse(a, b, px, pz, nx, nz, friction) {
   const rvz = (b ? b.vz + b.r * rbx : 0) - (a.vz + a.r * rax);
   const vn = rvx * nx + rvz * nz;
   if (vn >= 0) return; // already moving apart
+  // The hardest closing speed this step, for the crash check (a scrape along a wall closes slowly, a head-on hit fast).
+  a.car.impact = Math.max(a.car.impact ?? 0, -vn);
+  if (b) b.car.impact = Math.max(b.car.impact ?? 0, -vn);
 
   // Inverse mass seen along a direction, including how much the contact makes the bodies spin.
   const inverseMass = (dx, dz) => {
@@ -128,7 +131,10 @@ export function collideWall(car, world, spec) {
       // on the far side (it fell or slid down from above) is pushed away from the road, never through the wall.
       const a = Math.abs(lat.offset);
       const side = lat.offset > 0 ? 1 : -1;
-      const inside = a <= wo + 0.25;
+      // A car that was on the road side last step and is now past the plate went through it in one step: push it back.
+      const was = car.prev ? world.lateral(car.prev.x + Math.cos(car.prev.yaw) * offset, car.prev.z + Math.sin(car.prev.yaw) * offset, car.y) : null;
+      const crossed = was !== null && was !== undefined && was.wall !== false && Math.abs(was.offset) <= wo + 0.25 && was.offset * lat.offset > 0;
+      const inside = a <= wo + 0.25 || crossed;
       const depth = inside ? a - (wo - CIRCLE_RADIUS) : wo + 0.5 + CIRCLE_RADIUS - a;
       if (depth > 0) {
         const nx = lat.nx * side * (inside ? 1 : -1); // points from the car into the wall
@@ -142,6 +148,16 @@ export function collideWall(car, world, spec) {
     // Buildings, rock faces and other solid things off the road.
     const hit = world.solid ? world.solid(c.x, c.z, car.y, CIRCLE_RADIUS) : null;
     if (hit) {
+      // Centre deep inside a thin thing: leave the way the car came in, not by the nearest face (which can be the far side).
+      if (hit.depth > CIRCLE_RADIUS && car.prev) {
+        const mx = c.x - (car.prev.x + Math.cos(car.prev.yaw) * offset);
+        const mz = c.z - (car.prev.z + Math.sin(car.prev.yaw) * offset);
+        const m = Math.hypot(mx, mz);
+        if (m > 1e-4) {
+          hit.nx = mx / m;
+          hit.nz = mz / m;
+        }
+      }
       impulse(body, null, c.x + hit.nx * CIRCLE_RADIUS, c.z + hit.nz * CIRCLE_RADIUS, hit.nx, hit.nz, WALL_FRICTION);
       // A car that dropped into the middle of something is eased out over a few steps, not thrown out in one.
       const push = Math.min(hit.depth + SLOP, MAX_PUSH);
@@ -155,6 +171,7 @@ export function collideWall(car, world, spec) {
 const MAX_PUSH = 0.6; // m per step out of a solid
 
 export function resolveCollisions(cars, world, spec) {
+  for (const car of cars) car.impact = 0; // closing speed of the hardest hit this step, m/s
   for (const car of cars) collideWall(car, world, spec);
   for (let i = 0; i < cars.length; i++) {
     for (let j = i + 1; j < cars.length; j++) collideCars(cars[i], cars[j], spec);
