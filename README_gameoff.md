@@ -4,7 +4,9 @@ Hi!
 
 I'm Oleg, a solo teenage JavaScript game hobbyist and this is my GitHub Game-Off 2026 (SHIFT) project. (Also it's my first time participating in a coding competition.)
 
-[Play VectorChase Live in Your Browser](vector-chase.netlify.app)
+Play VectorChase Live in Your Browser --> vector-chase.netlify.app
+
+**Note: If you see a link, copy it into your browser, I couldn't make it to open properly from the github page)
 
 <H2>Project Backstory</H2>
 
@@ -16,11 +18,11 @@ I hope that title was at least somewhat epic. Anyways, at the beginning of the m
 
 <H2>About AI Use</H2>
 
-Well, not much to say here. This project was built using AI-assisted coding. While I wouldn't have been able to write a game this complex on my own in three lifespans of an Aldabra giant tortoise, I handled all the game design, parameter balancing, track testing, and iteration. The best thing I have ever coded completely by hand was a 2D arena shooter named ShapeDodge (check out the repo at oleg-ryzhov/ShapeDodge and the hosted web app [here](shapedodge-game.netlify.app), I really want some visitors :D). Back to the topic - all code (and the README.md file) was written by Claude Sonnet 5.5 in Medium effort, while every design decision and mechanic was made exclusively by me, using the LLM as my engineering tool in accordance with the competition's AI disclosure rules.
+Well, not much to say here. This project was built using AI-assisted coding. While I wouldn't have been able to write a game this complex on my own in three lifespans of an Aldabra giant tortoise, I handled all the game design, parameter balancing, track testing, and iteration. The best thing I have ever coded completely by hand was a 2D arena shooter named ShapeDodge (check out the repo at oleg-ryzhov/ShapeDodge and the hosted web app at shapedodge-game.netlify.app, I really want some visitors :D). Back to the topic - all code (and the README.md file) was written by Claude Sonnet 5.5 in Medium effort, while every design decision and mechanic was made exclusively by me, using the LLM as my engineering tool in accordance with the competition's AI disclosure rules.
 
 <H2>How to Play My Game</H2>
 
-To make it easy for anyone to test without downloading anything, my games are playable directly in a web browser. Unlike my earlier single-file projects, VectorChase uses Node.js as a local build tool to compile the project (read README.md for local setup details), which is why the compiled web build is hosted live on [vector-chase.netlify.app](vector-chase.netlify.app).
+To make it easy for anyone to test without downloading anything, my games are playable directly in a web browser. Unlike my earlier single-file projects, VectorChase uses Node.js as a local build tool to compile the project (read README.md for local setup details), which is why the compiled web build is hosted live on vector-chase.netlify.app.
 
 <H2>Quick Guide for New Players</H2>
 
